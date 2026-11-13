@@ -65,7 +65,7 @@ internal sealed class StockWoundRules(Func<ChestHoleRule> punchSettings) : ITick
     readonly Dictionary<Hand, Actor> saved = [];
     readonly Queue<Frame> history = new();
     volatile Frame[] frames = [];
-    long lastSpawn = -1, lastHeal;
+    long lastSpawn = -1, lastHeal, lastHealedCheck = -1;
     bool changed, previewed;
 #if BRUTALITY_STOCK_SAVE_PROBE
     long nextHeadWave;
@@ -248,6 +248,11 @@ internal sealed class StockWoundRules(Func<ChestHoleRule> punchSettings) : ITick
                 }
             }
         }
+        if (world.Tick / HealedCheckTicks != lastHealedCheck)
+        {
+            lastHealedCheck = world.Tick / HealedCheckTicks;
+            ClearHealedWounds(world);
+        }
         if (!changed) return;
         var views = active.ToDictionary(pair => pair.Key, pair => pair.Value.Snapshot());
         foreach (var id in views.Where(pair => !pair.Value.HasVisual)
@@ -257,6 +262,50 @@ internal sealed class StockWoundRules(Func<ChestHoleRule> punchSettings) : ITick
         while (history.Count > 64) history.Dequeue();
         frames = history.ToArray();
         changed = false;
+    }
+
+    const int HealedCheckTicks = 60;
+
+    /// <summary>Removes cut and bruise marks from body parts a living character has healed back to full health.</summary>
+    void ClearHealedWounds(World world)
+    {
+        foreach (var (id, actor) in active)
+        {
+            if (!actor.Body.Snapshot().HasAny && !actor.Bruises.Snapshot().HasAny) continue;
+            if (!world.Characters.TryResolveNext(id, out int slot)
+                || world.Characters.Cold(slot)?.Medical is not { Dead: false } medical) continue;
+            bool Full(Func<BodyPartTemplate, bool> match)
+            {
+                bool any = false;
+                foreach (var part in medical.Parts)
+                {
+                    if (!match(part.Template)) continue;
+                    if (!float.IsFinite(part.Flesh) || !(part.MaxHp > 0) || part.Flesh < part.MaxHp - .01f) return false;
+                    any = true;
+                }
+                return any;
+            }
+            bool Healed(int segment) => segment switch
+            {
+                0 or 1 or WoundSegments.LeftHand or WoundSegments.LeftDistalHand => Full(part => part.LimbSlot == 0),
+                2 or 3 or WoundSegments.RightHand or WoundSegments.RightDistalHand => Full(part => part.LimbSlot == 1),
+                4 or 5 => Full(part => part.LimbSlot == 2),
+                6 or 7 => Full(part => part.LimbSlot == 3),
+                9 => Full(part => part.StringId is ArmourData.ChestPartId or GorePartIds.Stomach),
+                8 or WoundSegments.Cheek or WoundSegments.Jaw => Full(part => part.Type == BodyPartType.Head),
+                _ => false,
+            };
+            if (actor.Body.ClearHealed(Healed))
+            {
+                if (!actor.Body.Snapshot().HasAny) actor.Body = new();
+                changed = true;
+            }
+            if (actor.Bruises.ClearHealed(Healed))
+            {
+                if (!actor.Bruises.Snapshot().HasAny) actor.Bruises = new();
+                changed = true;
+            }
+        }
     }
 
     internal static bool QueuePreview(World world, CharacterId id, int slot, CharacterCold cold, string kind, int variant)

@@ -54,6 +54,21 @@ public sealed partial class WoundBody
         return left;
     }
 
+    /// <summary>Removes every wound on a segment whose body part has fully healed; torso regions follow segment 9. True when any went.</summary>
+    public bool ClearHealed(Func<int, bool> healed)
+    {
+        bool removed = false;
+        if (healed(9))
+            for (int i = 0; i < torso.Length; i++)
+                if (torso[i] is not null) { torso[i] = null; removed = true; }
+        for (int i = 0; i < limbs.Length; i++)
+            if (limbs[i] is { } w && healed(w.Segment)) { limbs[i] = null; removed = true; }
+        if (!removed) return false;
+        snapshot = null;
+        if (bellyHits > 0 && Array.TrueForAll(torso, w => w is null) && !Array.Exists(limbs, w => w is { Segment: 9 })) bellyHits = 0;
+        return true;
+    }
+
     internal void Restore(int region, in Wound wound)
     {
         snapshot = null;

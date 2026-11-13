@@ -13,7 +13,6 @@ namespace Meitou.Brutality;
 internal sealed class StockStatsRow
 {
     const string Stat = "brutality";
-    const string Ink = "0.75 0.25 0.18";
     static StockStatsRow? installed;
     readonly FieldInfo player, selectedStat, session;
     readonly PropertyInfo scale;
@@ -70,7 +69,10 @@ internal sealed class StockStatsRow
         }
 
         var clip = panel.Bounds.Intersect(panel.Clip ?? panel.Bounds);
-        var text = new Dictionary<string, string> { ["FontName"] = "Kenshi_StandardFont_Medium", ["TextColour"] = Ink, ["TextAlign"] = "Left VCenter" };
+        var text = new Dictionary<string, string> { ["FontName"] = "Kenshi_StandardFont_Medium", ["TextAlign"] = "Left VCenter" };
+        // The same ink as the stock skill rows (Martial arts is the row above).
+        if (controls.FirstOrDefault(c => c.Name == "Skills2Panel-label-3")?.Properties.GetValueOrDefault("TextColour") is { } ink)
+            text["TextColour"] = ink;
         string level = MathF.Floor(Progress(ui).Level).ToString("0", CultureInfo.InvariantCulture);
         var label = new UiRect(panel.Bounds.X, y, Math.Max(0, panel.Bounds.Width - 36 * factor), height);
         var value = new UiRect(panel.Bounds.X + panel.Bounds.Width - 32 * factor, y, 32 * factor, height);

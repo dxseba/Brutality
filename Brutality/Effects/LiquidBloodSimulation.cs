@@ -192,6 +192,9 @@ public sealed partial class LiquidBloodSimulation(Random random)
     // The stock particle pass lights raw RGB directly. Give default organic blood a deeper warm red,
     // leaving authored alternate species colours and mechanical fluids intact.
     internal static readonly Vector3 DefaultOrganicPigment = new(.265f, .020f, .015f);
+
+    /// <summary>The brightest channel organic fluid may fly with, keeping its hue.</summary>
+    const float MaximumOrganicPigment = .45f;
 #endif
 
     static Vector3 LiquidPigment(uint blood, bool mechanical = false)
@@ -199,7 +202,13 @@ public sealed partial class LiquidBloodSimulation(Random random)
 #if BRUTALITY_STOCK_MASTER
         if (!mechanical && (blood & 0xFFFFFF) == 0x800000) return DefaultOrganicPigment;
 #endif
-        return new Vector3((blood >> 16) & 255, (blood >> 8) & 255, blood & 255) / 255f;
+        var pigment = new Vector3((blood >> 16) & 255, (blood >> 8) & 255, blood & 255) / 255f;
+#if BRUTALITY_STOCK_MASTER
+        // The drops are unlit: a pale race fluid (Deadhive 0xEDECD1) would fly as full-bright streaks that read as sparks.
+        float peak = MathF.Max(pigment.X, MathF.Max(pigment.Y, pigment.Z));
+        if (!mechanical && peak > MaximumOrganicPigment) pigment *= MaximumOrganicPigment / peak;
+#endif
+        return pigment;
     }
 
     static bool Finite(Vector3 v) => float.IsFinite(v.X) && float.IsFinite(v.Y) && float.IsFinite(v.Z);

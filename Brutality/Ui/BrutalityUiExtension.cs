@@ -9,7 +9,19 @@ public sealed class BrutalityUiPreferences
 {
     sealed record Saved(bool ShowPartLabels = true, bool ShowSkill = true);
     readonly string? path;
-    public bool ShowPartLabels { get; private set; } = true;
+    Func<bool>? partLabelsSetting;
+
+    /// <summary>The body-part names with Alt: the bound mod setting when there is one, else the saved preference.</summary>
+    public bool ShowPartLabels { get => partLabelsSetting?.Invoke() ?? savedPartLabels; private set => savedPartLabels = value; }
+    bool savedPartLabels = true;
+
+    /// <summary>The preference saved before the mod setting existed (its default).</summary>
+    public bool SavedPartLabels => savedPartLabels;
+
+    /// <summary>Reads the body-part names from a mod setting from now on; the panel then no longer toggles them.</summary>
+    public void BindPartLabels(Func<bool> setting) => partLabelsSetting = setting;
+
+    public bool PartLabelsBound => partLabelsSetting is not null;
     public bool ShowSkill { get; private set; } = true;
     public BrutalityUiPreferences(string? folder = null)
     {
@@ -29,52 +41,95 @@ public sealed class BrutalityUiPreferences
     void Save()
     {
         if (path is null) return;
-        try { File.WriteAllText(path, JsonSerializer.Serialize(new Saved(ShowPartLabels, ShowSkill), new JsonSerializerOptions { WriteIndented = true })); }
+        try { File.WriteAllText(path, JsonSerializer.Serialize(new Saved(savedPartLabels, ShowSkill), new JsonSerializerOptions { WriteIndented = true })); }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         { Console.Error.WriteLine($"Brutality preferences: {error.Message}"); }
     }
 }
 
-/// <summary>Native UI contribution using read-only bindings supplied by the host adapter.</summary>
-public sealed class BrutalityUiExtension(BrutalityUiPreferences? preferences = null) : IUiExtension
+/// <summary>
+/// Native UI contribution using read-only bindings supplied by the host adapter: a Kenshi-skinned button at the top right that opens a
+/// floating panel. <paramref name="shown"/> hides both (the mod setting); null keeps them shown.
+/// </summary>
+public sealed class BrutalityUiExtension(BrutalityUiPreferences? preferences = null, Func<bool>? shown = null) : IUiExtension
 {
     public const string ExtensionId = "dxseba.brutality.ui";
     public string Id => ExtensionId;
+
+    // Kenshi's own HUD look: the skins, fonts and ink of the native buttons, floating panels and context menu.
+    const string ButtonSkin = "Kenshi_Button1Skin", PanelSkin = "Kenshi_FloatingPanelSkin";
+    const string PaintedFont = "Kenshi_PaintedTextFont_Medium", StandardFont = "Kenshi_StandardFont_Medium";
+    static readonly Vector4 Ink = new(.86f, .82f, .71f, 1), Dim = new(.66f, .62f, .53f, 1), PanelFill = new(.10f, .09f, .08f, .94f);
+    const float Margin = 8, Top = 44, Rows = 8, RowHeight = 22, ButtonGap = 4;
+
     readonly BrutalityUiPreferences options = preferences ?? BrutalityUiAdapter.Preferences;
     bool open;
+    Styles styles = null!;
+    Actions actions = null!;
+
+    sealed record Styles(string Panel, string Title, string Text, string Note, string Button);
+    sealed record Actions(string Toggle, string Labels, string Skill);
 
     public void Register(UiRegistration registration)
     {
-        string panel = registration.RegisterStyle("panel", new() { Background = new(.10f, .085f, .07f, .96f), Text = new(.91f, .86f, .74f, 1) });
-        string text = registration.RegisterStyle("text", new() { Text = new(.91f, .86f, .74f, 1), TextPadding = new(6, 2, 6, 2) });
-        string button = registration.RegisterStyle("button", new() { Background = new(.20f, .15f, .11f, .95f), Hover = new(.32f, .22f, .16f, 1), TextPadding = new(6, 2, 6, 2) });
-        string toggle = registration.RegisterAction("toggle", _ => open = !open);
-        string labels = registration.RegisterAction("labels", _ => options.ToggleLabels());
-        string skill = registration.RegisterAction("skill", _ => options.ToggleSkill());
-        registration.Contribute(UiSlots.Overlay, frame =>
-        {
-            if (frame.Text("brutality.available") != "1") return new("brutality-hidden") { Visible = false };
-            float width = Math.Min(350, frame.Viewport.Width - 20);
-            var root = new UiNode("brutality-ui") { Placement = UiPlacement.Fill, Pickable = false };
-            string caption = options.ShowSkill ? frame.Text("brutality.caption", "Brutality") : "Gore settings";
-            root.Children.Add(new("brutality-toggle", UiNodeKind.Button)
-            { Placement = new(width, 28, Right: 12, Top: 44), Text = caption, Action = toggle, Style = button });
-            if (!open) return root;
-            var body = new UiNode("brutality-details") { Placement = new(width, 294, Right: 12, Top: 76), Style = panel, Flow = UiFlow.Column, Padding = 6, Gap = 3 };
-            void Line(string name, string caption, float height = 24) => body.Children.Add(new(name, UiNodeKind.Label)
-            { Placement = new(UiLength.Fill, height), Text = caption, Style = text });
-            Line("brutality-heading", "Brutality");
-            Line("brutality-level", frame.Text("brutality.progress", "Select a character to see their training."));
-            Line("brutality-unlock20", "20: Scalp wounds");
-            Line("brutality-unlock40", "40: Major head wounds and decapitation");
-            Line("brutality-unlock60", "60: Body cleaves");
-            Line("brutality-chance", frame.Text("brutality.chance"));
-            Line("brutality-training", "Train against capable enemies in melee.");
-            Line("brutality-helpless", "Helpless targets grant no experience.");
-            body.Children.Add(new("brutality-labels", UiNodeKind.Button) { Placement = new(UiLength.Fill, 28), Text = "Body-part names with Alt: " + (options.ShowPartLabels ? "On" : "Off"), Action = labels, Style = button });
-            body.Children.Add(new("brutality-skill", UiNodeKind.Button) { Placement = new(UiLength.Fill, 28), Text = "Show skill on HUD: " + (options.ShowSkill ? "On" : "Off"), Action = skill, Style = button });
-            root.Children.Add(body);
-            return root;
-        }, order: 30);
+        styles = RegisterStyles(registration);
+        actions = new(registration.RegisterAction("toggle", _ => open = !open),
+            registration.RegisterAction("labels", _ => options.ToggleLabels()),
+            registration.RegisterAction("skill", _ => options.ToggleSkill()));
+        registration.Contribute(UiSlots.Overlay, Build, order: 30);
     }
+
+    static Styles RegisterStyles(UiRegistration registration) => new(
+        registration.RegisterStyle("panel", new() { Skin = PanelSkin, Background = PanelFill, Text = Ink }),
+        registration.RegisterStyle("title", new() { Text = Ink, FontName = PaintedFont, TextAlign = "Center" }),
+        registration.RegisterStyle("text", new() { Text = Ink, FontName = StandardFont, TextPadding = new(4, 0, 4, 0) }),
+        registration.RegisterStyle("note", new() { Text = Dim, FontName = StandardFont, TextPadding = new(4, 0, 4, 0) }),
+        registration.RegisterStyle("button", new() { Skin = ButtonSkin, Text = Ink, FontName = PaintedFont, TextAlign = "Center" }));
+
+    UiNode Build(UiFrameContext frame)
+    {
+        if (frame.Text("brutality.available") != "1" || shown?.Invoke() == false) return new("brutality-hidden") { Visible = false };
+
+        // The native buttons' proportions: a tenth of the screen wide and 3 % high, kept readable on small windows.
+        var screen = frame.Viewport;
+        float buttonWidth = Math.Clamp(screen.Width * .1f, 150, 240), buttonHeight = Math.Max(26, screen.Height * .03f);
+        var root = new UiNode("brutality-ui") { Placement = UiPlacement.Fill, Pickable = false };
+        root.Children.Add(new("brutality-toggle", UiNodeKind.Button)
+        {
+            Placement = new(buttonWidth, buttonHeight, Right: Margin, Top: Top), Text = Caption(frame).ToUpperInvariant(), Action = actions.Toggle,
+            Style = styles.Button,
+        });
+        if (open) root.Children.Add(Details(frame, Math.Min(360, screen.Width - 2 * Margin), Top + buttonHeight + ButtonGap, buttonHeight));
+        return root;
+    }
+
+    string Caption(UiFrameContext frame) => options.ShowSkill ? frame.Text("brutality.caption", "Brutality") : "Gore";
+
+    UiNode Details(UiFrameContext frame, float width, float top, float buttonHeight)
+    {
+        int toggles = options.PartLabelsBound ? 1 : 2;
+        float height = 12 + 30 + Rows * (RowHeight + 2) + toggles * (buttonHeight + 4);
+        var body = new UiNode("brutality-details")
+        { Placement = new(width, height, Right: Margin, Top: top), Style = styles.Panel, Flow = UiFlow.Column, Padding = 6, Gap = 2 };
+        body.Children.Add(new("brutality-heading", UiNodeKind.Label) { Placement = new(UiLength.Fill, 30), Text = "BRUTALITY", Style = styles.Title });
+        Line(body, "brutality-level", frame.Text("brutality.progress", "Select a character to see their training."), styles.Text);
+        Line(body, "brutality-unlock20", "20: Scalp wounds", styles.Text);
+        Line(body, "brutality-unlock40", "40: Major head wounds and decapitation", styles.Text);
+        Line(body, "brutality-unlock60", "60: Body cleaves", styles.Text);
+        Line(body, "brutality-chance", frame.Text("brutality.chance"), styles.Text);
+        Line(body, "brutality-training", "Train against capable enemies in melee.", styles.Note);
+        Line(body, "brutality-helpless", "Helpless targets grant no experience.", styles.Note);
+        Line(body, "brutality-hide", "Hide this button in Settings > Mods > Brutality.", styles.Note);
+        if (!options.PartLabelsBound)
+            Toggle(body, "brutality-labels", "Body-part names (Alt)", options.ShowPartLabels, actions.Labels, buttonHeight);
+        Toggle(body, "brutality-skill", "Skill on the button", options.ShowSkill, actions.Skill, buttonHeight);
+        return body;
+    }
+
+    static void Line(UiNode body, string id, string text, string style) =>
+        body.Children.Add(new(id, UiNodeKind.Label) { Placement = new(UiLength.Fill, RowHeight), Text = text, Style = style });
+
+    void Toggle(UiNode body, string id, string caption, bool on, string action, float height) =>
+        body.Children.Add(new(id, UiNodeKind.Button)
+        { Placement = new(UiLength.Fill, height + 2), Text = $"{caption}: {(on ? "On" : "Off")}", Action = action, Style = styles.Button });
 }

@@ -16,6 +16,11 @@ public sealed class BrutalityMod : IMod
                 new JsonSerializerOptions { PropertyNameCaseInsensitive = true }) ?? new StockSettings()
             : new StockSettings();
         settings.ReadLegacyMenuDefaults();
+        // The panel's old body-part names choice seeds the setting; the setting is the switch from now on.
+        var preferences = new Ui.BrutalityUiPreferences(context.Folder);
+        settings.PartLabels = preferences.SavedPartLabels;
+        preferences.BindPartLabels(() => settings.PartLabels);
+        Ui.BrutalityUiAdapter.Preferences = preferences;
         context.AddSettings(settings);
         if (!settings.Enabled) return;
 
@@ -48,7 +53,7 @@ public sealed class BrutalityMod : IMod
         StockSandboxCombatProbe.Install(context);
 #endif
         StockSaveMigration.Install(context);
-        StockProgression.Install(context);
+        StockProgression.Install(context, () => settings.HudButton);
         StockSandboxProfile.Install(context, settings.DeveloperTools);
         if (settings.DeveloperTools) StockDebugPreview.Install(context);
         if (StockLimbRules.Enabled) context.Log("Brutality stock limb fragments initialized");
@@ -62,6 +67,13 @@ public sealed class BrutalityMod : IMod
         public bool DeveloperTools { get; set; }
         [Setting("Brutality (restart required)", Hint = "Enables Brutality progression, advanced wounds and extra combat effects.")]
         public bool Enabled { get; set; } = true;
+
+        [Setting("Brutality button on the HUD",
+            Hint = "Shows a Brutality button and panel at the top right. The skill is always in the Combat column of the skills window.")]
+        public bool HudButton { get; set; }
+
+        [Setting("Body-part names with Alt", Hint = "Holding Alt names severed heads, limbs and organs on the ground.")]
+        public bool PartLabels { get; set; } = true;
 
         [Setting("Martial arts punch-through", Hint = "A bare-handed blow to the chest or stomach with enough damage leaves a hole through the body.")]
         public bool ChestHoles { get; set; } = true;

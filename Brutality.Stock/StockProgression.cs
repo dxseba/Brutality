@@ -38,7 +38,7 @@ internal sealed class StockProgression(GameConstants constants, BodyOptions opti
     internal float LevelFor(World world, CharacterId id) => Find(world, id)?.Progress.Level ?? 0;
     internal bool TryExperience(CharacterId id, out float experience) => published.TryGetValue(id, out experience);
 
-    internal static void Install(ModContext context)
+    internal static void Install(ModContext context, Func<bool> hudButton)
     {
         StockTrainingHook.Install(context);
         var write = typeof(SaveCapture).GetMethods(BindingFlags.Static | BindingFlags.NonPublic)
@@ -48,7 +48,7 @@ internal sealed class StockProgression(GameConstants constants, BodyOptions opti
         var population = context.Population;
         context.AddSystem("progression", _ => new StockProgression(population.Bodies.Constants, population.BodyOptions),
             SystemAnchor.AfterPart(StandardParts.Combat));
-        StockProgressionUi.Install(context);
+        StockProgressionUi.Install(context, hudButton);
         context.AddDebugCommand("Brutality level (0-100)", debug =>
         {
             if (debug.Selected.Count == 0) return "Select a character.";

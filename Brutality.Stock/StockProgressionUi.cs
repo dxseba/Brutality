@@ -19,9 +19,8 @@ internal sealed class StockProgressionUi(Type ui)
     readonly PropertyInfo editor = StockHostParts.Property(ui, "CharacterEditor");
     readonly PropertyInfo editorOpen = StockHostParts.Property(StockHostParts.Property(ui, "CharacterEditor").PropertyType, "EditorOpen");
 
-    internal static void Install(ModContext context)
+    internal static void Install(ModContext context, Func<bool> hudButton)
     {
-        BrutalityUiAdapter.Preferences = new(context.Folder);
         if (AccessTools.TypeByName("Meitou.Game.PlayerInterface") is not { } ui) return;
         var binding = new StockProgressionUi(ui);
         if (binding.session is null || binding.lead is null || AccessTools.Method(ui, "BindUi", Type.EmptyTypes) is not { } bind)
@@ -31,7 +30,7 @@ internal sealed class StockProgressionUi(Type ui)
         }
         context.Harmony.Patch(bind, postfix: new HarmonyMethod(typeof(StockProgressionUi), nameof(BindProgression)));
         installed = binding;
-        context.AddUi(new BrutalityUiExtension(BrutalityUiAdapter.Preferences));
+        context.AddUi(new BrutalityUiExtension(BrutalityUiAdapter.Preferences, hudButton));
         StockStatsRow.Install(context);
     }
 

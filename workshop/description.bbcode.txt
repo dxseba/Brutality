@@ -25,7 +25,7 @@ Brutality is a skill your characters earn by fighting. The better they get, the 
 [*]Subscribe, enable [b]Brutality.mod[/b] in the mod list and trust its code when Meitou asks.
 [*]Turn on [b]Decapitation[/b] and [b]Advanced Ragdolls[/b] in Meitou's options for the full effects.
 [/olist]
-Use the Brutality panel in game to show or hide the skill and the body-part labels, and Meitou's mod settings to toggle gore or tune the punch-through. Keep only one Brutality build active.
+Your level, unlocks and cleave chance are in the Combat column of the skills window. Meitou's mod settings toggle gore, the body-part names, an optional Brutality button on the HUD and the punch-through. Keep only one Brutality build active.
 
 [h2]Credits and licences[/h2]
 [list]

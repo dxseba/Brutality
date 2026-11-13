@@ -1,5 +1,5 @@
-# Packages the committed licensed anatomy by default; never builds or downloads assets.
-# pwsh -File tools/scripts/package-gore-mod.ps1 -OutputDirectory <package> [-AnatomyDirectory <source>] [-GameDirectory <Kenshi>] [-AssemblyPath <mod DLL>]
+# Packages the committed licensed anatomy and the mod's source (source.zip) by default; never builds or downloads assets.
+# pwsh -File scripts/package-gore-mod.ps1 -OutputDirectory <package> [-AnatomyDirectory <source>] [-GameDirectory <Kenshi>] [-AssemblyPath <mod DLL>]
 [CmdletBinding()]
 param(
     [Parameter(Mandatory = $true)] [string] $OutputDirectory,
@@ -172,4 +172,26 @@ if (Test-Path -LiteralPath $taskAuthoredMod -PathType Leaf) {
 if ($taskAssembly) {
     Copy-Item -LiteralPath $taskAssembly -Destination (Get-ContainedPath $taskOutput 'Brutality.dll') -Force
 }
+
+# GPL-3.0 section 6: the DLL travels with its corresponding source. Every tracked (and new, unignored) file as it is on disk, so the
+# archive matches the build being packaged; the anatomy and effect assets ship unchanged beside it and are left out.
+$taskSourceFiles = @(& git -C $taskRepo ls-files --cached --others --exclude-standard)
+if ($LASTEXITCODE -ne 0 -or $taskSourceFiles.Count -eq 0) { throw 'The source archive needs the mod repository: git ls-files failed.' }
+$taskSourceZip = Get-ContainedPath $taskOutput 'source.zip'
+if (Test-Path -LiteralPath $taskSourceZip) { Remove-Item -LiteralPath $taskSourceZip -Force }
+Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
+$taskArchive = [IO.Compression.ZipFile]::Open($taskSourceZip, [IO.Compression.ZipArchiveMode]::Create)
+$taskSourceCount = 0
+try {
+    foreach ($relative in $taskSourceFiles) {
+        if ($relative.StartsWith('Brutality/assets/', [StringComparison]::Ordinal)) { continue }
+        $file = Join-Path $taskRepo $relative
+        if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { continue }
+        [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($taskArchive, $file, $relative, [IO.Compression.CompressionLevel]::Optimal)
+        $taskSourceCount++
+    }
+} finally {
+    $taskArchive.Dispose()
+}
+Write-Output "Packaged the corresponding source ($taskSourceCount files) in $taskSourceZip"
 Write-Output "Packaged three anatomy files with verified SHA256 checksums and their notices in $taskAssetDirectory"

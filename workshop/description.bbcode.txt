@@ -1,0 +1,35 @@
+[h1]BRUTALITY - gore and dismemberment for MeitouClient[/h1]
+
+[b]Requires MeitouClient[/b], the open-source Kenshi engine. This is a Meitou code mod (a DLL): the original Kenshi executable ignores it. Mature content: graphic violence and gore.
+
+Brutality is a skill your characters earn by fighting. The better they get, the more brutal their finishing blows become: cut heads and limbs, cleaved torsos, punches that go through the body and heads that burst. Everything is physical: fragments are ragdolls, can be carried, looted and saved.
+
+[h2]Features[/h2]
+[list]
+[*][b]Brutality skill[/b] in the Combat column of the skills window, trained by melee hits on enemies who can fight back. Stronger opponents teach more; helpless targets teach nothing.
+[*][b]Unlocks:[/b] scalp wounds at 20, major head wounds and decapitation at 40, body cleaves at 60. The cleave chance on eligible hits rises from 10% at 60 to 95% at 100.
+[*][b]Directional cuts[/b] of heads and limbs, rare paired arm or leg loss, and head fragments with brains.
+[*][b]Torso cleaves:[/b] a lethal, powerful slash to the chest or stomach splits the body into articulated halves, with ribs, organs and attached intestines.
+[*][b]Martial arts punch-through:[/b] a crushing unarmed blow to the chest or stomach leaves a hole through the body, with visible ribs and organs.
+[*][b]Head bursts:[/b] an unarmed blow that destroys an organic head can scatter fragments and brain.
+[*][b]Race-coloured blood[/b]: flying drops, streams and splatter in each race's own blood colour; blood-stained weapons that keep their stain when dropped.
+[*][b]Robots and skeletons[/b] break mechanically: sparks, electrical discharge, smoke, cables and scrap instead of flesh.
+[*][b]Carry and loot[/b] each torso half separately with the native animation; equipment is cut and shared between the halves.
+[*][b]Targeted attacks[/b] on a chosen body part of a downed enemy.
+[*][b]Saves[/b] torso halves, detached heads and severed limbs, with their wounds and poses.
+[/list]
+
+[h2]Installation[/h2]
+[olist]
+[*]Install and run Kenshi through [b]MeitouClient[/b].
+[*]Subscribe, enable [b]Brutality.mod[/b] in the mod list and trust its code when Meitou asks.
+[*]Turn on [b]Decapitation[/b] and [b]Advanced Ragdolls[/b] in Meitou's options for the full effects.
+[/olist]
+Use the Brutality panel in game to show or hide the skill and the body-part labels, and Meitou's mod settings to toggle gore or tune the punch-through. Keep only one Brutality build active.
+
+[h2]Credits and licences[/h2]
+[list]
+[*]Code: GPL-3.0-or-later, like MeitouClient. The complete source ships with the mod as [b]source.zip[/b] in its folder; build it against a MeitouClient checkout as its README describes. MeitouClient's own source: [url=https://github.com/VlcekM/MeitouClient]github.com/VlcekM/MeitouClient[/url].
+[*]Anatomy meshes: adapted from Écorché (Charleeh), BodyParts3D, Z-Anatomy and Brain for Blender (Anderson M. Winkler), under CC BY-SA 4.0. Full attribution ships in assets/anatomy.
+[*]Robot effects: lightning by wreaderror and particle streak by Kenney, CC0.
+[/list]

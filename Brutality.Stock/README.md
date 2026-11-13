@@ -17,8 +17,8 @@ This port writes saves under `dxseba.brutality.stock`. It can import progression
 Run the following commands from the repository root.
 
 ```powershell
-dotnet build mods/Brutality.Stock/Meitou.Brutality.Stock.csproj -c Release
-pwsh -File tools/scripts/package-gore-mod.ps1 -OutputDirectory dist/Brutality -AssemblyPath mods/Brutality.Stock/bin/Release/net10.0/Brutality.dll
+dotnet build Brutality.Stock/Meitou.Brutality.Stock.csproj -c Release -p:MeitouClientPath=C:/path/to/MeitouClient
+pwsh -File scripts/package-gore-mod.ps1 -OutputDirectory dist/Brutality -AssemblyPath Brutality.Stock/bin/Release/net11.0/Brutality.dll
 ```
 
-The script creates `Brutality.mod` for discovery and includes the manifest, bundled anatomy, effects and licence notices. Install the resulting `dist/Brutality` folder. `mods/Brutality` contains the shared source and assets. Build the stock project above for this branch.
+The script creates `Brutality.mod` for discovery and includes the manifest, bundled anatomy, effects and licence notices. Install the resulting `dist/Brutality` folder. `Brutality` contains the shared source and assets. The engine is a separate MeitouClient checkout (see the repository README).

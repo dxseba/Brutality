@@ -8,7 +8,7 @@ param(
     [string] $AssemblyPath
 )
 $ErrorActionPreference = 'Stop'
-$taskRepo = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../..'))
+$taskRepo = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
 $taskOutput = [IO.Path]::GetFullPath($OutputDirectory)
 $taskComparison = if ($IsWindows) { [StringComparison]::OrdinalIgnoreCase } else { [StringComparison]::Ordinal }
 
@@ -21,7 +21,7 @@ function Get-ContainedPath([string] $base, [string] $relative) {
     return $candidate
 }
 
-$taskBundled = Join-Path $taskRepo 'mods/Brutality/assets/anatomy'
+$taskBundled = Join-Path $taskRepo 'Brutality/assets/anatomy'
 $taskBundledManifestPath = Join-Path $taskBundled 'manifest.json'
 if (-not (Test-Path -LiteralPath $taskBundledManifestPath -PathType Leaf)) { throw 'The committed anatomy manifest is missing.' }
 $taskBundledManifest = Get-Content -LiteralPath $taskBundledManifestPath -Raw | ConvertFrom-Json
@@ -126,12 +126,12 @@ if (-not $taskConfirmed) {
     Write-Warning 'Anatomy override differs from the committed bundle; its redistribution provenance remains unconfirmed.'
 }
 
-$taskModSource = Join-Path $taskRepo 'mods/Brutality.Stock'
+$taskModSource = Join-Path $taskRepo 'Brutality.Stock'
 foreach ($name in @('meitou.json', 'README.md')) {
     $source = Join-Path $taskModSource $name
     if (Test-Path -LiteralPath $source -PathType Leaf) { Copy-Item -LiteralPath $source -Destination (Get-ContainedPath $taskOutput $name) -Force }
 }
-$taskEffects = Join-Path $taskRepo 'mods/Brutality/assets/effects'
+$taskEffects = Join-Path $taskRepo 'Brutality/assets/effects'
 $taskEffectDirectory = Get-ContainedPath $taskOutput 'assets/effects'
 New-Item -ItemType Directory -Force -Path $taskEffectDirectory | Out-Null
 foreach ($name in @('robot-electric-arc.png', 'robot-spark.png', 'CREDITS.md')) {

@@ -32,6 +32,7 @@ internal sealed class StockProgressionUi(Type ui)
         context.Harmony.Patch(bind, postfix: new HarmonyMethod(typeof(StockProgressionUi), nameof(BindProgression)));
         installed = binding;
         context.AddUi(new BrutalityUiExtension(BrutalityUiAdapter.Preferences));
+        StockStatsRow.Install(context);
     }
 
     static void BindProgression(object __instance, UiBindings __result) => installed?.Bind(__instance, __result);

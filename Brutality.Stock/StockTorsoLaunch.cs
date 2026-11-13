@@ -8,10 +8,13 @@ using Meitou.Simulation.Ragdolls;
 
 namespace Meitou.Brutality
 {
-    /// <summary>Bounds the fatal blow that starts the native corpse before the cut halves are ready.</summary>
+    /// <summary>
+    /// Bounds the blow that starts a downed body's ragdoll: tightly for a torso cut, whose halves start from that pose, and for any other melee
+    /// knockout or kill too, since the stock push grows with damage without limit (a heavy blunt kill threw the body far).
+    /// </summary>
     internal static class StockTorsoLaunch
     {
-        const float NativePushLimit = 11, NativeMotionLimit = 12;
+        const float NativePushLimit = 11, NativeMotionLimit = 12, DowningPushLimit = 18;
         static readonly bool trace = Environment.GetEnvironmentVariable("MEITOU_BRUTALITY_TRACE_HITS") == "1";
 
         internal static void Install(ModContext context)
@@ -26,24 +29,27 @@ namespace Meitou.Brutality
             if (e.Kind != CombatSystem.BlowEffect) return;
             var characters = world.Characters;
             if ((uint)e.Target >= (uint)characters.HighWater
-                || characters.Cold(e.Target) is not { Medical.Dead: true, Blow: { } raw } cold
-                || !StockTorsoRules.TryGetSaved(world, characters.IdOf(e.Target), out var cut)
-                || cut.Tick != world.Tick || cut.Restoring) return;
+                || characters.Cold(e.Target) is not { Medical.Incapacitated: true, Blow: { } raw } cold) return;
 
-            // The fragment worker starts from this corpse's rendered pose. A slice can topple it
+            bool torso = StockTorsoRules.Enabled && cold.Medical.Dead && StockTorsoRules.TryGetSaved(world, characters.IdOf(e.Target), out var cut)
+                && cut.Tick == world.Tick && !cut.Restoring;
+            bool robot = cold.Race?.IsRobot == true;
+            // The fragment worker starts from a cut corpse's rendered pose. A slice can topple it
             // but shouldn't send the struck bone ahead of the rest while the two meshes prepare.
-            var limited = Limit(raw, cut.Robot);
+            var limited = torso ? Limit(raw, robot) : Limit(raw, robot, DowningPushLimit, raw.Bone);
             if (limited == raw) return;
             cold.Blow = limited;
             cold.Knockdown = limited.Velocity;
-            if (trace) Console.WriteLine(FormattableString.Invariant($"Brutality stock torso launch actor={cut.Victim} nativePush={raw.Push.Length():F1}->{limited.Push.Length():F1} speed={limited.Velocity.Length():F1} robot={cut.Robot}"));
+            if (trace) Console.WriteLine(FormattableString.Invariant($"Brutality stock {(torso ? "torso" : "downing")} launch actor={characters.IdOf(e.Target)} nativePush={raw.Push.Length():F1}->{limited.Push.Length():F1} speed={limited.Velocity.Length():F1} robot={robot}"));
         }
 
-        internal static RagdollBlow Limit(RagdollBlow blow, bool robot)
+        internal static RagdollBlow Limit(RagdollBlow blow, bool robot) => Limit(blow, robot, NativePushLimit, null);
+
+        static RagdollBlow Limit(RagdollBlow blow, bool robot, float pushLimit, string? bone)
         {
             var motion = Clamp(blow.Velocity - blow.Push, NativeMotionLimit);
-            var push = Clamp(blow.Push, NativePushLimit * RobotRagdollWeight.Response(robot));
-            return new(motion + push, push, null);
+            var push = Clamp(blow.Push, pushLimit * RobotRagdollWeight.Response(robot));
+            return new(motion + push, push, bone);
         }
 
         internal static Vector3 Clamp(Vector3 value, float limit)

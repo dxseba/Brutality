@@ -25,11 +25,8 @@ public sealed class BrutalityMod : IMod
         _ = new MasterParticleHooks(context, effects.SceneForHost, allowFlatCombat: true);
         StockHeadRules.Enabled = StockHeadFragments.Install(context) && StockHeadGate.Install(context);
         StockTorsoRules.Enabled = StockTorsoFragments.Install(context);
-        if (StockTorsoRules.Enabled)
-        {
-            StockTorsoLaunch.Install(context);
-            StockTorsoProxies.Install(context);
-        }
+        StockTorsoLaunch.Install(context);
+        if (StockTorsoRules.Enabled) StockTorsoProxies.Install(context);
         if (StockTorsoRules.Enabled || StockHeadRules.Enabled) StockTorsoSave.Install(context);
         if (StockTorsoRules.Enabled) StockTorsoProxySave.Install(context);
         StockPartLabels.Install(context);

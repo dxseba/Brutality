@@ -21,7 +21,12 @@ internal static class StockBruiseGeometry
     const float Marker = -6191;
     const string GlossAnchor = "if (flag(f, 16384u) && flag(f, 1024u)) metal = cm.b;";
     const string OpacityScope = "bool cut = false;";
-    const string AlphaAnchor = "fragColour = vec4(colour, 1.0);";
+    // The colour output: plain in older engines, with the see-through opacity (pc.seeThrough == 2u) from 0.20.1 nightlies.
+    static readonly (string Anchor, string Alpha)[] AlphaAnchors =
+    [
+        ("fragColour = vec4(colour, 1.0);", "bruiseOpacity"),
+        ("fragColour = vec4(colour, pc.seeThrough == 2u ? opacity : 1.0);", "(pc.seeThrough == 2u ? opacity : 1.0) * bruiseOpacity"),
+    ];
     const string MaterialAnchor = "CharMaterial m = materials.items[vMaterial];";
     const string BruiseShading = """
 
@@ -149,7 +154,7 @@ internal static class StockBruiseGeometry
         int index = __result.IndexOf(GlossAnchor, StringComparison.Ordinal) + GlossAnchor.Length;
         __result = __result.Insert(index, BruiseShading)
             .Replace(OpacityScope, OpacityScope + "\n            float bruiseOpacity = 1.0;", StringComparison.Ordinal)
-            .Replace(AlphaAnchor, "fragColour = vec4(colour, bruiseOpacity);", StringComparison.Ordinal);
+            .Replace(AlphaAnchorIn(__result).Anchor, $"fragColour = vec4(colour, {AlphaAnchorIn(__result).Alpha});", StringComparison.Ordinal);
     }
 
     static void DepthOrMotionPostfix(ref string __result)
@@ -158,7 +163,9 @@ internal static class StockBruiseGeometry
             __result = __result.Replace(MaterialAnchor, MaterialAnchor + "\n            if (m.skinTone.x == -6191.0) discard;", StringComparison.Ordinal);
     }
 
-    static bool HasColourAnchors(string source) => Unique(source, GlossAnchor) && Unique(source, OpacityScope) && Unique(source, AlphaAnchor);
+    static bool HasColourAnchors(string source) => Unique(source, GlossAnchor) && Unique(source, OpacityScope) && AlphaAnchors.Count(a => Unique(source, a.Anchor)) == 1;
+
+    static (string Anchor, string Alpha) AlphaAnchorIn(string source) => AlphaAnchors.First(a => Unique(source, a.Anchor));
 
     static bool Unique(string source, string anchor)
     {
@@ -239,6 +246,18 @@ internal static class StockBruiseGeometry
         if (mark.Segment == 9) return new("Bip01 Pelvis", "Bip01 Neck", mark.T, mark.Side, 0);
         if (mark.Segment == 8) return new("Bip01 Neck", "Bip01 Head", 1.65f + mark.T * .45f,
             mark.Side + new Vector3(mark.Age % 2 == 0 ? .36f : -.36f, .18f, 0), 7);
+        if (WoundSegments.IsHand(mark.Segment))
+        {
+            string hand = mark.Segment is WoundSegments.LeftHand or WoundSegments.LeftDistalHand ? "L" : "R";
+            float reach = WoundSegments.IsDistalHand(mark.Segment) ? 1.38f + .14f * mark.T : 1.08f + .18f * mark.T;
+            return new($"Bip01 {hand} Forearm", $"Bip01 {hand} Hand", reach, mark.Side, hand == "L" ? 1 : 2);
+        }
+        if (WoundSegments.IsToes(mark.Segment))
+        {
+            string foot = mark.Segment == WoundSegments.LeftToes ? "L" : "R";
+            // Over the toes, on top of the foot.
+            return new($"Bip01 {foot} Foot", $"Bip01 {foot} Toe0", 1.15f + .25f * mark.T, new Vector3(0, 1, 0) + mark.Side * .25f, foot == "L" ? 3 : 4);
+        }
         bool left = mark.Segment < 2 || mark.Segment is 4 or 5;
         bool lower = (mark.Segment & 1) != 0;
         string side = left ? "L" : "R";

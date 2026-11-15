@@ -27,6 +27,7 @@ public sealed class BrutalityMod : IMod
         var effects = new MasterImpactFeed(context);
         StockRobotDebris.Install(context);
         Physics.StockNativeRagdollContacts.Install(context);
+        Physics.StockRagdollRoot.Install(context);
         _ = new MasterParticleHooks(context, effects.SceneForHost, allowFlatCombat: true);
         StockHeadRules.Enabled = StockHeadFragments.Install(context) && StockHeadGate.Install(context);
         StockTorsoRules.Enabled = StockTorsoFragments.Install(context);
@@ -41,7 +42,8 @@ public sealed class BrutalityMod : IMod
         StockWeaponStains.Install(context);
         StockGarmentDamage.Install(context);
         StockTargetHooks.Install(context);
-        StockWoundRules.Install(context, () => settings.ChestHoleRule);
+        StockWoundPresentation.BleedingSetting = () => settings.WoundBleeding;
+        StockWoundRules.Install(context, () => settings.ChestHoleRule, () => settings.CutDigits);
         if (StockDetachedPools.Install(context))
         {
             StockNativeLimbPools.Install(context);
@@ -87,6 +89,12 @@ public sealed class BrutalityMod : IMod
 
         [Setting("Punch-through size (%)", Hint = "Scales the holes of new punches; holes already made keep their size.", Min = 50, Max = 150, Step = 5)]
         public int ChestHoleSizePercent { get; set; } = 100;
+
+        [Setting("Severed fingers and toes", Hint = "A hard cut to an arm or leg can take off fingers or toes. Off: no new ones are cut; those already lost stay lost.")]
+        public bool CutDigits { get; set; } = true;
+
+        [Setting("Wound bleeding", Hint = "New cuts and stabs bleed for a few seconds and leave blood run down the skin or clothes until they heal.")]
+        public bool WoundBleeding { get; set; } = true;
 
         // The host applies saved stock values after these fallbacks, keyed by the stock manifest id.
         // Match its config path precedence and leave the old mod's settings file intact.

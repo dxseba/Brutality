@@ -15,16 +15,27 @@ using Meitou.Simulation.Saving;
 namespace Meitou.Brutality;
 
 /// <summary>Owns the original wound progression and publishes immutable stock renderer snapshots.</summary>
-internal sealed class StockWoundRules(Func<ChestHoleRule> punchSettings) : ITickSystem, IModSaveData, IStateHashed
+internal sealed class StockWoundRules(Func<ChestHoleRule> punchSettings, Func<bool> cutDigitSetting) : ITickSystem, IModSaveData, IStateHashed
 {
     internal sealed record View(BodyWoundState Body, SevereHeadWoundState Head, ChestHoleState? Hole = null, HeadCutState? AttachedHead = null)
     {
         [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
         public BodyWoundState? Bruises { get; init; }
+        /// <summary>Broken fingers, bruised until the arm heals: bits 0-4 the left hand's, 5-9 the right's (<see cref="StockBrokenFingers"/>).</summary>
+        [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+        public int BrokenFingers { get; init; }
+        /// <summary>Fingers cut off for good, in the same bits (<see cref="StockFingerMesh"/>).</summary>
+        [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+        public int CutFingers { get; init; }
+        /// <summary>Broken toes (bruised until the leg heals) and toes cut off for good: bits 0-4 the left foot's big to little toe, 5-9 the right's.</summary>
+        [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+        public int BrokenToes { get; init; }
+        [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+        public int CutToes { get; init; }
         [System.Text.Json.Serialization.JsonIgnore]
         public long? PunchTick { get; init; }
         [System.Text.Json.Serialization.JsonIgnore]
-        internal bool HasVisual => Body.HasAny || Bruises?.HasAny == true || Head.Kind != SevereHeadWoundKind.None
+        internal bool HasVisual => Body.HasAny || Bruises?.HasAny == true || BrokenFingers != 0 || CutFingers != 0 || BrokenToes != 0 || CutToes != 0 || Head.Kind != SevereHeadWoundKind.None
             || Hole is not null || AttachedHead is not null;
     }
     internal static readonly View EmptyView = new(BodyWoundState.Empty, new(0));
@@ -40,12 +51,17 @@ internal sealed class StockWoundRules(Func<ChestHoleRule> punchSettings) : ITick
         public ChestHoleState? Hole;
         public HeadCutState? AttachedHead;
         public long? PunchTick;
+        public int BrokenFingers, CutFingers, BrokenToes, CutToes;
         public View Snapshot() => new(Body.Snapshot(), Head, Hole, AttachedHead)
-            { PunchTick = PunchTick, Bruises = Bruises.Snapshot() is { HasAny: true } bruises ? bruises : null };
+            { PunchTick = PunchTick, Bruises = Bruises.Snapshot() is { HasAny: true } bruises ? bruises : null, BrokenFingers = BrokenFingers, CutFingers = CutFingers, BrokenToes = BrokenToes, CutToes = CutToes };
         public void Restore(View view)
         {
             Body = WoundBody.From(view.Body);
             Bruises = WoundBody.From(view.Bruises);
+            CutFingers = view.CutFingers & StockBrokenFingers.AllMask;
+            BrokenFingers = view.BrokenFingers & StockBrokenFingers.AllMask & ~CutFingers;
+            CutToes = view.CutToes & StockBrokenFingers.AllMask;
+            BrokenToes = view.BrokenToes & StockBrokenFingers.AllMask & ~CutToes;
             Head = view.Head;
             Hole = view.Hole;
             AttachedHead = view.AttachedHead ?? AttachedHead;
@@ -60,6 +76,14 @@ internal sealed class StockWoundRules(Func<ChestHoleRule> punchSettings) : ITick
     static readonly string? preview = Environment.GetCommandLineArgs().Contains("--sandbox", StringComparer.Ordinal)
         ? Environment.GetEnvironmentVariable("MEITOU_BRUTALITY_STOCK_WOUND_PREVIEW") : null;
     static readonly bool trace = Environment.GetEnvironmentVariable("MEITOU_BRUTALITY_TRACE_HITS") == "1";
+    /// <summary>
+    /// Sandbox only: MEITOU_BRUTALITY_STOCK_FINGER_PREVIEW breaks and MEITOU_BRUTALITY_STOCK_FINGER_CUT_PREVIEW cuts off fingers at start,
+    /// "all" or a hex mask (bits 0-4 left thumb to little, 5-9 right).
+    /// </summary>
+    static readonly int fingerPreview = StockBrokenFingers.PreviewMask("MEITOU_BRUTALITY_STOCK_FINGER_PREVIEW"),
+        fingerCutPreview = StockBrokenFingers.PreviewMask("MEITOU_BRUTALITY_STOCK_FINGER_CUT_PREVIEW"),
+        toePreview = StockBrokenFingers.PreviewMask("MEITOU_BRUTALITY_STOCK_TOE_PREVIEW"),
+        toeCutPreview = StockBrokenFingers.PreviewMask("MEITOU_BRUTALITY_STOCK_TOE_CUT_PREVIEW");
     readonly ConditionalWeakTable<CharacterCold, Actor> retained = new();
     readonly Dictionary<CharacterId, Actor> active = [];
     readonly Dictionary<Hand, Actor> saved = [];
@@ -74,17 +98,40 @@ internal sealed class StockWoundRules(Func<ChestHoleRule> punchSettings) : ITick
     internal static bool Enabled { get; private set; }
 
     ChestHoleRule punchRule = ChestHoleRule.Default;
+    bool cutDigits = true;
 
-    internal static void Install(ModContext context, Func<ChestHoleRule> punchSettings)
+    internal static void Install(ModContext context, Func<ChestHoleRule> punchSettings, Func<bool> cutDigits)
     {
         try
         {
             if (!StockWoundPresentation.Install(context)) return;
+            foreach (var digits in new[] { "fingers", "toes" })
+                context.AddDebugCommand($"Cut {digits} (selected)", debug =>
+                {
+                    if (debug.Selected.Count == 0) return "Select a living person.";
+                    // Empty: cut one more. Otherwise "broken" to break instead, "restore", and/or a hex mask or "all".
+                    var fields = debug.Field.ToLowerInvariant().Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).ToList();
+                    bool restore = fields.Remove("restore"), broken = fields.Remove("broken");
+                    int mask = 0;
+                    if (fields.Count > 1 || fields.Count == 1 && (fields[0] == "all" ? (mask = StockBrokenFingers.AllMask) == 0
+                        : !int.TryParse(fields[0], System.Globalization.NumberStyles.HexNumber, null, out mask) || (mask & ~StockBrokenFingers.AllMask) != 0))
+                        return DigitUsage;
+                    string kind = restore ? "restore" : broken ? $"broken-{digits}" : digits;
+                    if (!restore && !broken && !cutDigits()) return "Severed fingers and toes is off in the mod settings.";
+                    debug.Enqueue(new DigitCommand([.. debug.Selected], kind, mask) { Tick = debug.Tick });
+                    string one = digits[..^1];
+                    return restore ? "Fingers and toes restored for the selection."
+                        : mask == 0 ? $"One {(broken ? "broken " : "cut ")}{one} queued for the selection." : $"{(broken ? "Broken" : "Cut")} {digits} {mask:X} queued.";
+                }, hasField: true);
+            // The debug "Heal fully (restore limbs)" gives back cut fingers and toes along with the limbs.
+            if (AccessTools.TypeByName("Meitou.Simulation.DebugCheats") is { } cheats
+                && AccessTools.Method(cheats, "Heal") is { } heal && heal.GetParameters().Any(p => p.ParameterType == typeof(DebugHeal)))
+                context.Harmony.Patch(heal, postfix: new HarmonyMethod(typeof(StockWoundRules), nameof(DebugHealed)));
             var write = typeof(SaveCapture).GetMethods(BindingFlags.Static | BindingFlags.NonPublic)
                 .Single(method => method.Name == "WriteCharacter" && method.ReturnType == typeof(SaveCharacter)
                     && method.GetParameters().Any(parameter => parameter.ParameterType == typeof(CharacterCold)));
             context.Harmony.Patch(write, postfix: new HarmonyMethod(typeof(StockWoundRules), nameof(CharacterWritten)));
-            context.AddSystem("wounds", _ => new StockWoundRules(punchSettings), SystemAnchor.AfterPart(StandardParts.Combat));
+            context.AddSystem("wounds", _ => new StockWoundRules(punchSettings, cutDigits), SystemAnchor.AfterPart(StandardParts.Combat));
             Enabled = true;
             context.Log("Brutality stock localized wounds initialized");
         }
@@ -131,10 +178,46 @@ internal sealed class StockWoundRules(Func<ChestHoleRule> punchSettings) : ITick
             if (mechanism == CombatWoundMechanism.Crush && !race.IsRobot
                 && (punchRegion < 0 || !covered || cold.Appearance?.BodyLayers.Count is not > 0)
                 && damage >= Math.Max(3, maximum * .04f))
+            {
                 state.changed |= actor.Bruises.Apply(hit, part, maximum, mechanism, fighter.TechniqueCategory);
+                if (StockBrokenFingers.Break(world, hit, part, damage, maximum, actor.BrokenFingers, actor.CutFingers) is var broken && broken != actor.BrokenFingers)
+                {
+                    actor.BrokenFingers = broken;
+                    actor.Bruises.BruiseFingers(hit, maximum, fighter.TechniqueCategory, left: part.LimbSlot == 0);
+                    state.changed = true;
+                    if (trace) Console.WriteLine($"Brutality stock broken finger actor={hit.Victim} part={part.Name} mask={broken:X} tick={hit.Tick}");
+                }
+                if (StockBrokenFingers.Break(world, hit, part, damage, maximum, actor.BrokenToes, actor.CutToes, toes: true) is var toes && toes != actor.BrokenToes)
+                {
+                    actor.BrokenToes = toes;
+                    var facing = new Vector2(MathF.Sin(hit.VictimYaw), MathF.Cos(hit.VictimYaw));
+                    actor.Bruises.BruiseToes(hit.Tick, hit.Victim.Slot, damage, maximum, fighter.TechniqueCategory, left: part.LimbSlot == 2,
+                        new(0, 0, 1), (ulong)hit.Part);
+                    state.changed = true;
+                    if (trace) Console.WriteLine($"Brutality stock broken toe actor={hit.Victim} part={part.Name} mask={toes:X} tick={hit.Tick}");
+                }
+            }
             else if (mechanism != CombatWoundMechanism.Crush
                 && hit.Damage.Cut + hit.Damage.Pierce >= StockGarmentHits.MinimumSkinCut(maximum, covered))
+            {
                 state.changed |= actor.Body.Apply(hit, part, maximum, mechanism, fighter.TechniqueCategory, detailedSites: !race.IsRobot);
+                if (!race.IsRobot && mechanism == CombatWoundMechanism.Slash && state.cutDigits
+                    && StockBrokenFingers.Sever(world, hit, part, hit.Damage.Cut, maximum, actor.CutFingers) is var severed && severed != actor.CutFingers)
+                {
+                    actor.CutFingers = severed;
+                    actor.BrokenFingers &= ~severed;
+                    state.changed = true;
+                    if (trace) Console.WriteLine($"Brutality stock cut finger actor={hit.Victim} part={part.Name} mask={severed:X} tick={hit.Tick}");
+                }
+                if (!race.IsRobot && mechanism == CombatWoundMechanism.Slash && state.cutDigits
+                    && StockBrokenFingers.Sever(world, hit, part, hit.Damage.Cut, maximum, actor.CutToes, toes: true) is var cutToes && cutToes != actor.CutToes)
+                {
+                    actor.CutToes = cutToes;
+                    actor.BrokenToes &= ~cutToes;
+                    state.changed = true;
+                    if (trace) Console.WriteLine($"Brutality stock cut toe actor={hit.Victim} part={part.Name} mask={cutToes:X} tick={hit.Tick}");
+                }
+            }
         }
         var punch = new ChestHoleInput(hit.Source, mechanism, fighter.TechniqueCategory, part.StringId,
             damage, maximum, hit.VictimWasAlive, medical.Dead, actor.Hole is not null, false, race.IsRobot, false);
@@ -177,6 +260,68 @@ internal sealed class StockWoundRules(Func<ChestHoleRule> punchSettings) : ITick
             Console.WriteLine($"Brutality stock head wound actor={hit.Victim} kind={wound.Kind} tick={hit.Tick}");
     }
 
+    const string DigitUsage = "Enter alone cuts one more at random. Type broken to break instead, a hex mask or all (bits 0-4 left thumb or big toe to little, 5-9 right), or restore.";
+    sealed record DigitCommand(CharacterId[] Targets, string Kind, int Mask) : SimCommand;
+
+    /// <summary>The F10 row: cuts or breaks fingers and toes on the selection (one more at random without a mask), or gives them back.</summary>
+    public void Inputs(World world, IReadOnlyList<SimCommand> commands)
+    {
+        foreach (var command in commands.OfType<DigitCommand>())
+            foreach (var id in command.Targets)
+            {
+                if (!world.Characters.TryResolveNext(id, out int slot) || world.Characters.Cold(slot) is not
+                    { Fighter.IsAnimal: false, Race.IsRobot: false, Medical.Dead: false } cold) continue;
+                var actor = Find(id, cold);
+                if (command.Kind == "restore")
+                {
+                    actor.CutFingers = actor.CutToes = actor.BrokenFingers = actor.BrokenToes = 0;
+                    changed = true;
+                    continue;
+                }
+                bool toes = command.Kind.EndsWith("toes", StringComparison.Ordinal), cut = !command.Kind.StartsWith("broken", StringComparison.Ordinal);
+                int gone = toes ? actor.CutToes : actor.CutFingers;
+                int current = cut ? gone : (toes ? actor.BrokenToes : actor.BrokenFingers) | gone;
+                int mask = command.Mask;
+                if (mask == 0)
+                {
+                    // One more digit at random, from either side.
+                    var free = Enumerable.Range(0, 10).Where(bit => (current >> bit & 1) == 0).ToArray();
+                    if (free.Length == 0) continue;
+                    mask = 1 << free[(int)(Rng.Hash(world.Seed, Rng.Key(id), headVisual, (ulong)world.Tick) % (ulong)free.Length)];
+                }
+                if (cut)
+                {
+                    if (toes) { actor.CutToes |= mask; actor.BrokenToes &= ~actor.CutToes; }
+                    else { actor.CutFingers |= mask; actor.BrokenFingers &= ~actor.CutFingers; }
+                }
+                else
+                {
+                    mask &= ~gone;
+                    if (toes) actor.BrokenToes |= mask; else actor.BrokenFingers |= mask;
+                    for (int side = 0; side < 2; side++)
+                        if ((mask >> side * StockBrokenFingers.FingersPerHand & StockBrokenFingers.LeftMask) == 0) continue;
+                        else if (toes) actor.Bruises.BruiseToes(world.Tick, slot, 40, 100, -1, left: side == 0, new(0, 0, 1));
+                        else actor.Bruises.BruiseFingers(world.Tick, slot, 40, 100, -1, left: side == 0, new(side == 0 ? 1 : -1, 0, 0));
+                }
+                changed = true;
+                if (trace) Console.WriteLine($"Brutality stock debug {command.Kind} actor={id} mask={mask:X}");
+            }
+    }
+
+    static void DebugHealed(World world, DebugHeal heal)
+    {
+        if (!heal.Limbs || For(world) is not { } state) return;
+        foreach (var id in heal.Characters)
+        {
+            if (!world.Characters.TryResolveNext(id, out int slot) || world.Characters.Cold(slot) is not { } cold) continue;
+            var actor = state.Find(id, cold);
+            if ((actor.CutFingers | actor.CutToes) == 0) continue;
+            actor.CutFingers = actor.CutToes = 0;
+            state.changed = true;
+            if (trace) Console.WriteLine($"Brutality stock restored fingers and toes actor={id}");
+        }
+    }
+
     internal static void RecordHeadCut(World world, CharacterId id, HeadCutState cut)
     {
         if (cut is not { IsValid: true, Mode: HeadCutMode.NeckDetach or HeadCutMode.AttachedSplit }
@@ -213,6 +358,7 @@ internal sealed class StockWoundRules(Func<ChestHoleRule> punchSettings) : ITick
     {
         StockBowelSave.ObserveSpawns(world);
         punchRule = punchSettings();
+        cutDigits = cutDigitSetting();
         worlds.GetValue(world, _ => this);
         if (saved.Count == 0 || lastSpawn == world.Characters.Spawns) return;
         lastSpawn = world.Characters.Spawns;
@@ -271,7 +417,7 @@ internal sealed class StockWoundRules(Func<ChestHoleRule> punchSettings) : ITick
     {
         foreach (var (id, actor) in active)
         {
-            if (!actor.Body.Snapshot().HasAny && !actor.Bruises.Snapshot().HasAny) continue;
+            if (!actor.Body.Snapshot().HasAny && !actor.Bruises.Snapshot().HasAny && actor.BrokenFingers == 0 && actor.BrokenToes == 0) continue;
             if (!world.Characters.TryResolveNext(id, out int slot)
                 || world.Characters.Cold(slot)?.Medical is not { Dead: false } medical) continue;
             bool Full(Func<BodyPartTemplate, bool> match)
@@ -289,8 +435,8 @@ internal sealed class StockWoundRules(Func<ChestHoleRule> punchSettings) : ITick
             {
                 0 or 1 or WoundSegments.LeftHand or WoundSegments.LeftDistalHand => Full(part => part.LimbSlot == 0),
                 2 or 3 or WoundSegments.RightHand or WoundSegments.RightDistalHand => Full(part => part.LimbSlot == 1),
-                4 or 5 => Full(part => part.LimbSlot == 2),
-                6 or 7 => Full(part => part.LimbSlot == 3),
+                4 or 5 or WoundSegments.LeftToes => Full(part => part.LimbSlot == 2),
+                6 or 7 or WoundSegments.RightToes => Full(part => part.LimbSlot == 3),
                 9 => Full(part => part.StringId is ArmourData.ChestPartId or GorePartIds.Stomach),
                 8 or WoundSegments.Cheek or WoundSegments.Jaw => Full(part => part.Type == BodyPartType.Head),
                 _ => false,
@@ -298,6 +444,22 @@ internal sealed class StockWoundRules(Func<ChestHoleRule> punchSettings) : ITick
             if (actor.Body.ClearHealed(Healed))
             {
                 if (!actor.Body.Snapshot().HasAny) actor.Body = new();
+                changed = true;
+            }
+            int fingers = actor.BrokenFingers;
+            if ((fingers & StockBrokenFingers.LeftMask) != 0 && Healed(WoundSegments.LeftHand)) fingers &= ~StockBrokenFingers.LeftMask;
+            if ((fingers & StockBrokenFingers.RightMask) != 0 && Healed(WoundSegments.RightHand)) fingers &= ~StockBrokenFingers.RightMask;
+            if (fingers != actor.BrokenFingers)
+            {
+                actor.BrokenFingers = fingers;
+                changed = true;
+            }
+            int brokenToes = actor.BrokenToes;
+            if ((brokenToes & StockBrokenFingers.LeftMask) != 0 && Healed(WoundSegments.LeftToes)) brokenToes &= ~StockBrokenFingers.LeftMask;
+            if ((brokenToes & StockBrokenFingers.RightMask) != 0 && Healed(WoundSegments.RightToes)) brokenToes &= ~StockBrokenFingers.RightMask;
+            if (brokenToes != actor.BrokenToes)
+            {
+                actor.BrokenToes = brokenToes;
                 changed = true;
             }
             if (actor.Bruises.ClearHealed(Healed))
@@ -337,6 +499,32 @@ internal sealed class StockWoundRules(Func<ChestHoleRule> punchSettings) : ITick
     void Preview(World world)
     {
         if (previewed || world.Tick < 90) return;
+        if ((fingerPreview | fingerCutPreview | toePreview | toeCutPreview) != 0)
+        {
+            // Sandbox only: every living person, the player's too, gets the requested cut and broken fingers, the broken with their bruise.
+            previewed = true;
+            var characters = world.Characters;
+            for (int slot = 0; slot < characters.HighWater; slot++)
+                if (characters.Next[slot] is { Alive: true } next && characters.Cold(slot) is
+                    { Fighter.IsAnimal: false, Race.IsRobot: false, Medical.Dead: false } cold)
+                {
+                    var actor = Find(new CharacterId(slot, next.Generation), cold);
+                    // The preview cuts only while the mod setting allows severed fingers and toes.
+                    actor.CutFingers = cutDigits ? fingerCutPreview : 0;
+                    actor.BrokenFingers = fingerPreview & ~fingerCutPreview;
+                    actor.CutToes = cutDigits ? toeCutPreview : 0;
+                    actor.BrokenToes = toePreview & ~toeCutPreview;
+                    for (int side = 0; side < 2; side++)
+                        if ((actor.BrokenToes >> side * StockBrokenFingers.FingersPerHand & StockBrokenFingers.LeftMask) != 0)
+                            actor.Bruises.BruiseToes(world.Tick, slot, 40, 100, -1, left: side == 0, new(0, 0, 1));
+                    for (int side = 0; side < 2; side++)
+                        if ((actor.BrokenFingers >> side * StockBrokenFingers.FingersPerHand & StockBrokenFingers.LeftMask) != 0)
+                            actor.Bruises.BruiseFingers(world.Tick, slot, 40, 100, -1, left: side == 0, new(side == 0 ? 1 : -1, 0, 0));
+                    changed = true;
+                }
+            Console.WriteLine($"Brutality stock finger preview broken={fingerPreview:X} cut={fingerCutPreview:X} toes broken={toePreview:X} cut={toeCutPreview:X} allowed={cutDigits}");
+            return;
+        }
 #if BRUTALITY_STOCK_SAVE_PROBE
         bool mixed = preview == "head-mixed";
         bool sustained = mixed || preview == "head-sustained";
@@ -503,5 +691,9 @@ internal sealed class StockWoundRules(Func<ChestHoleRule> punchSettings) : ITick
         hash.Add(wound.AttachedHead is not null);
         if (wound.AttachedHead is { } attached) attached.Hash(ref hash);
         if (wound.Bruises is { HasAny: true } bruises) hash.Add(bruises.StateKey());
+        if (wound.BrokenFingers != 0) hash.Add(wound.BrokenFingers);
+        if (wound.CutFingers != 0) hash.Add(wound.CutFingers << 16);
+        if (wound.BrokenToes != 0) hash.Add(wound.BrokenToes << 8);
+        if (wound.CutToes != 0) hash.Add(wound.CutToes << 24);
     }
 }

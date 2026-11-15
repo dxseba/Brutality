@@ -117,6 +117,37 @@ public sealed partial class WoundBody
         return applied;
     }
 
+    /// <summary>A crush mark over the fingers of one hand, placed where a broken finger lies.</summary>
+    internal bool BruiseFingers(in CombatHit hit, float maximum, int weaponCategory, bool left)
+    {
+        if (hit.Source != CombatHitSource.Melee || !hit.VictimWasAlive) return false;
+        var forward = new Vector2(MathF.Sin(hit.VictimYaw), MathF.Cos(hit.VictimYaw));
+        return BruiseFingers(hit.Tick, hit.Victim.Slot, hit.Damage.Cut + hit.Damage.Blunt + hit.Damage.Pierce, maximum, weaponCategory, left,
+            ContactSide(forward, new(hit.Travel.X, hit.Travel.Z)), (ulong)hit.Part);
+    }
+
+    /// <summary>A crush mark over the toes of one foot, placed where a broken toe lies.</summary>
+    internal bool BruiseToes(long tick, int victimSlot, float blunt, float maximum, int weaponCategory, bool left, Vector3 side, ulong part = 0)
+    {
+        Now = tick;
+        float size = WoundPolicy.VisualSize(blunt, maximum, CombatWoundMechanism.Crush, weaponCategory);
+        var input = new WoundInput(0, WoundAttack.Front, false, true, 0, blunt, 0, maximum * .3f, Size: size, WeaponCategory: weaponCategory);
+        ulong roll = Rng.Hash((ulong)tick, (ulong)(uint)victimSlot, default, part + 1913);
+        float t = ((roll >> 8) & 0xFFFF) / 65535f, tilt = (((roll >> 24) & 0xFFFF) / 65535f * 2 - 1) * .44f;
+        return ApplyLimb(left ? WoundSegments.LeftToes : WoundSegments.RightToes, t, side, tilt, input);
+    }
+
+    /// <summary>The same mark without a combat hit (the sandbox preview).</summary>
+    internal bool BruiseFingers(long tick, int victimSlot, float blunt, float maximum, int weaponCategory, bool left, Vector3 side, ulong part = 0)
+    {
+        Now = tick;
+        float size = WoundPolicy.VisualSize(blunt, maximum, CombatWoundMechanism.Crush, weaponCategory);
+        var input = new WoundInput(0, WoundAttack.Front, false, true, 0, blunt, 0, maximum * .3f, Size: size, WeaponCategory: weaponCategory);
+        ulong roll = Rng.Hash((ulong)tick, (ulong)(uint)victimSlot, default, part + 913);
+        float t = ((roll >> 8) & 0xFFFF) / 65535f, tilt = (((roll >> 24) & 0xFFFF) / 65535f * 2 - 1) * .44f;
+        return ApplyLimb(left ? WoundSegments.LeftDistalHand : WoundSegments.RightDistalHand, t, side, tilt, input);
+    }
+
     static Vector3 ContactSide(Vector2 forward, Vector2 travel)
     {
         var local = new Vector2(forward.X * travel.Y - forward.Y * travel.X, -Vector2.Dot(forward, travel));

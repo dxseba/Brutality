@@ -7,6 +7,7 @@ using System.Reflection;
 using System.Runtime.CompilerServices;
 using HarmonyLib;
 using Meitou.Brutality.Effects;
+using Meitou.Brutality.Rendering;
 using Meitou.Brutality.Ui;
 using Meitou.Content;
 using Meitou.Data.Characters;
@@ -17,7 +18,7 @@ namespace Meitou.Brutality;
 
 internal sealed class StockWoundPresentation
 {
-    const int MaximumVariants = 16, MaximumOrdinaryVariants = 12;
+    const int MaximumVariants = 24, MaximumOrdinaryVariants = 18;
     static readonly TimeSpan PunchUploadGrace = TimeSpan.FromSeconds(5);
     static StockWoundPresentation? installed;
     readonly ConditionalWeakTable<object, Display> displays = new();
@@ -29,14 +30,19 @@ internal sealed class StockWoundPresentation
     readonly bool trace = Environment.GetEnvironmentVariable("MEITOU_BRUTALITY_TRACE_HITS") == "1";
 
     const long FallingHeadKey = 1L << 54;
-    sealed record VisualStamp(ulong Body, ulong Bruises, SevereHeadWoundState Head, ChestHoleState? Hole, HeadCutState? Attached);
-    readonly record struct Key(CharacterAppearance Original, VisualStamp Stamp, ulong Garments);
+    sealed record VisualStamp(ulong Body, ulong Bruises, SevereHeadWoundState Head, ChestHoleState? Hole, HeadCutState? Attached, int Fingers = 0, int Toes = 0);
+    readonly record struct Key(CharacterAppearance Original, VisualStamp Stamp, ulong Garments, bool Bleeding = false);
+
+    /// <summary>The mod setting for wound bleeding (on when unset); its blood runs are built into the wound mesh.</summary>
+    internal static Func<bool>? BleedingSetting;
+    internal static bool Bleeding => BleedingSetting?.Invoke() != false;
     readonly record struct ActorView(CharacterId Owner, StockWoundRules.View Wound, GarmentDamageActor? Garments);
     readonly record struct ParkedVariant(Key Key, StockHeadMeshes.Cost Cost, long RetryAt);
     sealed record Variant(CharacterAppearance Look, long StagingKey, CharacterAppearance? Detached, long DetachedStagingKey,
         StockWoundBuild.WoundSpill? Spill, Vertex[]? PunchExit, StockWoundBuild.HeadBounds? HeadBounds, Vertex[]? PunchEntry,
         StockHeadMeshes.Cost Cost, long Owner)
     {
+        public IReadOnlyList<BodyWoundBleed> Bleeds { get; init; } = [];
         public readonly long UploadQueuedAt = Stopwatch.GetTimestamp();
         public bool Ready;
     }
@@ -55,6 +61,10 @@ internal sealed class StockWoundPresentation
         public readonly Dictionary<long, ParkedVariant> Parked = [];
         public readonly Dictionary<long, ActorView> ByKey = [];
         public readonly HashSet<long> StartedDetached = [];
+        /// <summary>Corpses whose wounds were dropped to make room for new ones: shown plain until they leave the scene.</summary>
+        public readonly Dictionary<long, long> Cleared = [];
+        /// <summary>The wounds already bled, by owner, wound birth tick and wound clock.</summary>
+        public readonly HashSet<(CharacterId, long, int)> Bled = [];
         public readonly List<BrutalityPartLabel> HeadLabels = [];
         public StockWoundRules.Frame? Frame;
         public GarmentDamageFrame? GarmentFrame;
@@ -146,6 +156,9 @@ internal sealed class StockWoundPresentation
                         display.ByKey.TryAdd(key, new(id, StockWoundRules.EmptyView, worn));
             foreach (long key in display.Parked.Keys.Where(key => !display.ByKey.ContainsKey(key)).ToArray())
                 display.Parked.Remove(key);
+            foreach (long key in display.Cleared.Keys.Where(key => !display.ByKey.ContainsKey(key)
+                    || LastWound(display.ByKey[key]) != display.Cleared[key]).ToArray())
+                display.Cleared.Remove(key);
             foreach (long key in display.Shown.Keys.Where(key => !display.ByKey.ContainsKey(key)).ToArray())
             {
                 display.Shown.Remove(key);
@@ -161,6 +174,11 @@ internal sealed class StockWoundPresentation
             MakeRoom(display, list, long.MinValue, priority: 1, pressure: true);
         }
         if (display.Pending is null) PrepareNext(host, display, list, chars, onlyPunches: headRoom);
+        else if (trace && display.Pending.Timer.Elapsed.TotalSeconds > 5 && Stopwatch.GetTimestamp() > nextRefusalTrace)
+        {
+            nextRefusalTrace = Stopwatch.GetTimestamp() + Stopwatch.Frequency * 2;
+            Console.WriteLine($"Brutality stock wound build pending {display.Pending.Timer.Elapsed.TotalSeconds:F0}s done={display.Pending.Work.IsCompleted} status={display.Pending.Work.Status}");
+        }
         int count = list.Items.Count;
         for (int i = 0; i < count; i++)
         {
@@ -188,6 +206,7 @@ internal sealed class StockWoundPresentation
                             half => (half == 0 ? exit : entry) is { Length: > 0 } rim ? WoundContact(chars, keyForPose, rim) : null,
                             (shown.ShownTick + shown.SimulationAlpha) * shown.World.TickSeconds);
                     }
+                    Bleed(host, display, chars, shown, actor.Owner, item, variant);
                     if (variant.Spill is { } spill && item.Rotation is null
                         && MasterImpactFeed.AcceptsWound(host, actor.Owner)
                         && !StockTorsoRules.TryGet(shown.World, actor.Owner, shown.ShownTick, out _)
@@ -251,19 +270,37 @@ internal sealed class StockWoundPresentation
         }
     }
 
+    /// <summary>Wounds opened in the last few seconds bleed from their skin once, when their mesh is first on screen.</summary>
+    void Bleed(object host, Display display, object chars, WorldSession shown, CharacterId owner, CharacterInstance item, Variant variant)
+    {
+        if (variant.Bleeds.Count == 0 || !Bleeding || item.Appearance.Race.GetBool("is robot")) return;
+        long recent = (long)Math.Ceiling(8 / shown.World.TickSeconds);
+        uint blood = unchecked((uint)item.Appearance.Race.GetInt("blood colour", 0x800000)) & 0xFFFFFF;
+        long key = item.Key;
+        foreach (var bleed in variant.Bleeds)
+        {
+            if (bleed.Born <= 0 || shown.ShownTick - bleed.Born > recent || shown.ShownTick < bleed.Born
+                || !display.Bled.Add((owner, bleed.Born, bleed.Age))) continue;
+            var anchor = bleed.Anchor;
+            MasterImpactFeed.BeginBleed(host, owner, HashCode.Combine(bleed.Born, bleed.Age), bleed.Depth, blood,
+                _ => WoundContact(chars, key, anchor), (shown.ShownTick + shown.SimulationAlpha) * shown.World.TickSeconds);
+        }
+        if (display.Bled.Count > 4096) display.Bled.Clear();
+    }
+
     bool TryLook(Display display, CharacterInstance item, out ActorView actor, out Key key)
     {
         actor = default;
         key = default;
         if (item.Hidden || item.FreezeFrom is not null || !display.ByKey.TryGetValue(item.Key, out actor)) return false;
         var stamp = stamps.GetValue(actor.Wound, static value => new(value.Body.StateKey(), value.Bruises?.StateKey() ?? 0,
-            value.Head with { HeavyHits = 0 }, value.Hole, value.AttachedHead));
+            value.Head with { HeavyHits = 0 }, value.Hole, value.AttachedHead, value.CutFingers, value.CutToes));
         if (stamp.Attached is not null && !item.Appearance.Headless) return false;
         // Build major cuts on the limb pass's skin so the existing stump remains attached.
         if (StockHeadMeshes.IsGeneratedBody(item.Appearance)
-            && (stamp.Attached is null && stamp.Hole is null && actor.Garments is null
+            && (stamp.Attached is null && stamp.Hole is null && actor.Garments is null && (stamp.Fingers | stamp.Toes) == 0
                 || StockTorsoRules.TryGetSaved(display.World, actor.Owner, out _))) return false;
-        key = new(item.Appearance, stamp, actor.Garments?.Revision ?? 0);
+        key = new(item.Appearance, stamp, actor.Garments?.Revision ?? 0, Bleeding && stamp.Body != 0);
         return true;
     }
 
@@ -275,7 +312,7 @@ internal sealed class StockWoundPresentation
         long now = Stopwatch.GetTimestamp();
         foreach (var item in list.Items)
         {
-            if (!TryLook(display, item, out var actor, out var key) || display.Variants.ContainsKey(key)
+            if (display.Cleared.ContainsKey(item.Key) || !TryLook(display, item, out var actor, out var key) || display.Variants.ContainsKey(key)
                 || onlyPunches && key.Stamp.Hole is null) continue;
             int priority = PriorityOf(key.Stamp);
             if (display.Shown.TryGetValue(item.Key, out var shown) && SameMajorWound(shown.Key.Stamp, key.Stamp)) priority = 0;
@@ -292,7 +329,17 @@ internal sealed class StockWoundPresentation
             best = rank;
             if (best == 3) break;
         }
-        if (selected is not { } next) return;
+        if (selected is not { } next)
+        {
+            if (trace && Stopwatch.GetTimestamp() > nextRefusalTrace)
+            {
+                nextRefusalTrace = Stopwatch.GetTimestamp() + Stopwatch.Frequency * 2;
+                int wanting = list.Items.Count(item => display.ByKey.ContainsKey(item.Key) && !item.Hidden);
+                int looks = list.Items.Count(item => TryLook(display, item, out _, out var k) && !display.Variants.ContainsKey(k));
+                Console.WriteLine($"Brutality stock wound build idle wounded={wanting} unbuilt={looks} cleared={display.Cleared.Count} variants={display.Variants.Count}");
+            }
+            return;
+        }
 
         bool foreground = next.Key.Stamp.Hole is not null;
         var cost = next.Parked?.Cost ?? new StockHeadMeshes.Cost(1, 1);
@@ -314,6 +361,11 @@ internal sealed class StockWoundPresentation
             || StockHeadMeshes.TorsoCapacity(cost, foreground: foreground) != StockHeadMeshes.Capacity.Available)
         {
             if (next.Priority > 0 && capacity == StockHeadMeshes.Capacity.LiveLimit) StockTorsoFragments.RequestRoom(host);
+            if (trace && Stopwatch.GetTimestamp() > nextRefusalTrace)
+            {
+                nextRefusalTrace = Stopwatch.GetTimestamp() + Stopwatch.Frequency;
+                Console.WriteLine($"Brutality stock wound build waits capacity={StockHeadMeshes.TorsoCapacity(cost, foreground: foreground)} variants={display.Variants.Count} shown={display.Shown.Count} cleared={display.Cleared.Count}");
+            }
             return;
         }
         if (rigs.Invoke(chars, null) is not CharacterRigs stockRigs) return;
@@ -332,10 +384,12 @@ internal sealed class StockWoundPresentation
     }
 
     static bool SameMajorWound(VisualStamp previous, VisualStamp next) =>
-        previous.Hole == next.Hole && previous.Head == next.Head && previous.Attached == next.Attached;
+        previous.Hole == next.Hole && previous.Head == next.Head && previous.Attached == next.Attached
+        && previous.Fingers == next.Fingers && previous.Toes == next.Toes;
 
+    // Cut fingers and toes rank with the major head wounds, ahead of the bruise and garment refreshes of crowded fights.
     static int PriorityOf(VisualStamp stamp) => stamp.Hole is not null ? 2
-        : stamp.Attached is not null || stamp.Head.Kind != SevereHeadWoundKind.None ? 1 : 0;
+        : stamp.Attached is not null || stamp.Head.Kind != SevereHeadWoundKind.None || (stamp.Fingers | stamp.Toes) != 0 ? 1 : 0;
 
     bool MakeRoom(Display display, CharacterDrawList list, long owner, int priority, bool pressure = false,
         bool foreground = false, bool restoring = false)
@@ -343,6 +397,24 @@ internal sealed class StockWoundPresentation
         bool reserve = priority == 0 && display.Variants.Keys.Count(key => PriorityOf(key.Stamp) == 0) >= MaximumOrdinaryVariants;
         if (!pressure && !reserve && display.Variants.Count < MaximumVariants
             && StockHeadMeshes.TorsoCapacity(new(1, 1), foreground: foreground) == StockHeadMeshes.Capacity.Available) return true;
+
+        // The long dead give their wounds up first, the one hit longest ago before the others, even on screen.
+        if (!restoring && OldestCorpse(display, owner) is { } corpse)
+        {
+            var (drawKey, (oldKey, oldVariant)) = corpse;
+            display.Variants.Remove(oldKey);
+            Retire(oldVariant);
+            display.Shown.Remove(drawKey);
+            display.StartedDetached.Remove(drawKey);
+            display.Parked.Remove(drawKey);
+            display.Cleared[drawKey] = display.ByKey.TryGetValue(drawKey, out var cleared) ? LastWound(cleared) : 0;
+            if (trace && display.ByKey.TryGetValue(drawKey, out var gone))
+            {
+                bool resolved = display.World.Characters.TryResolveNext(gone.Owner, out int at);
+                Console.WriteLine($"Brutality stock wounds cleared from an old corpse key={drawKey} owner={gone.Owner} resolved={resolved} dead={(resolved ? display.World.Characters.Cold(at)?.Medical?.Dead.ToString() ?? "no medical" : "-")} variants={display.Variants.Count}");
+            }
+            return true;
+        }
 
         var visible = list.Items.Where(item => !item.Hidden).Select(item => item.Key).ToHashSet();
         var protectedKeys = display.Shown.Where(pair => visible.Contains(pair.Key) || visible.Contains(pair.Key ^ FallingHeadKey))
@@ -390,6 +462,40 @@ internal sealed class StockWoundPresentation
         }
         return true;
     }
+
+    const double CorpseSeconds = 10;
+    static long nextRefusalTrace;
+
+    /// <summary>
+    /// The shown wound mesh of a character down for a while (its last wound at least <see cref="CorpseSeconds"/> old): the dead before the
+    /// unconscious, the one hit longest ago first;
+    /// never the one making room, a fallen head's or an attached split head's, or one still uploading.
+    /// </summary>
+    static (long DrawKey, (Key Key, Variant Variant) Shown)? OldestCorpse(Display display, long requester)
+    {
+        var world = display.World;
+        long newest = world.Tick - (long)(CorpseSeconds / world.TickSeconds);
+        (long, (Key, Variant))? best = null;
+        long oldest = long.MaxValue;
+        int bestState = int.MaxValue;
+        foreach (var (drawKey, shown) in display.Shown)
+        {
+            if (drawKey == requester || !shown.Variant.Ready || shown.Key.Stamp.Attached is not null
+                || !display.ByKey.TryGetValue(drawKey, out var actor)) continue;
+            // The dead first; then the unconscious, who lie out of the fight; never someone on their feet.
+            var medical = world.Characters.TryResolveNext(actor.Owner, out int slot) ? world.Characters.Cold(slot)?.Medical : null;
+            int state = medical is not { Dead: false } ? 0 : medical.Unconscious || medical.Coma ? 1 : 2;
+            if (state == 2) continue;
+            long last = LastWound(actor);
+            if (last > newest || state > bestState || state == bestState && last >= oldest) continue;
+            oldest = last;
+            bestState = state;
+            best = (drawKey, shown);
+        }
+        return best;
+    }
+
+    static long LastWound(in ActorView actor) => actor.Wound.Body.Entries.Select(entry => entry.Mark.Born).DefaultIfEmpty(0).Max();
 
     static void Park(Display display, long owner, Key key, StockHeadMeshes.Cost cost) =>
         display.Parked[owner] = new(key, cost, Stopwatch.GetTimestamp() + Stopwatch.Frequency);
@@ -469,7 +575,8 @@ internal sealed class StockWoundPresentation
                     ? StockHeadMeshes.CreateWounds(loose, cut.Body, cut.Tissue, cut.Equipment, foreground: foreground) : null;
                 if (geometry.Detached is null || head is not null)
                     variant = new(body, NextKey(display), head, head is null ? 0 : NextKey(display), geometry.Spill,
-                        geometry.PunchExit, geometry.Detached?.Bounds, geometry.PunchEntry, pending.Cost!.Value, pending.Owner);
+                        geometry.PunchExit, geometry.Detached?.Bounds, geometry.PunchEntry, pending.Cost!.Value, pending.Owner)
+                        { Bleeds = geometry.Bleeds };
                 else StockHeadMeshes.Retire(body);
             }
         }

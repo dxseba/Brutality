@@ -13,12 +13,13 @@ public readonly record struct Wound(int Segment, float T, Vector3 Side, WoundSha
 /// <summary>Additional placement sites within the engine's existing arm and head hit regions.</summary>
 internal static class WoundSegments
 {
-    internal const int LeftHand = 10, RightHand = 11, Cheek = 12, Jaw = 13, LeftDistalHand = 14, RightDistalHand = 15;
+    internal const int LeftHand = 10, RightHand = 11, Cheek = 12, Jaw = 13, LeftDistalHand = 14, RightDistalHand = 15, LeftToes = 16, RightToes = 17;
 
     internal static bool IsHand(int segment) => segment is LeftHand or RightHand || IsDistalHand(segment);
     internal static bool IsDistalHand(int segment) => segment is LeftDistalHand or RightDistalHand;
     internal static bool IsHead(int segment) => segment is 8 or Cheek or Jaw;
-    internal static bool IsValid(int segment) => segment is >= 0 and <= RightDistalHand;
+    internal static bool IsToes(int segment) => segment is LeftToes or RightToes;
+    internal static bool IsValid(int segment) => segment is >= 0 and <= RightToes;
 }
 
 /// <summary>The visual wounds of one character: one per torso region, and up to <see cref="LimbSlots"/> on the limbs, a near hit deepening a wound and the oldest giving way.</summary>

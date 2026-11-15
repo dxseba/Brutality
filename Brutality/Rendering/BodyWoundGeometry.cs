@@ -6,7 +6,18 @@ using Meitou.Data.Ogre;
 
 namespace Meitou.Brutality.Rendering;
 
-internal sealed record BodyWoundPlan(IReadOnlyList<CutVolume> Skin, IReadOnlyList<CutVolume> Clothing, OgreMesh? Relief, IReadOnlyList<Vertex> AbdomenAnchor);
+internal sealed record BodyWoundPlan(IReadOnlyList<CutVolume> Skin, IReadOnlyList<CutVolume> Clothing, OgreMesh? Relief, IReadOnlyList<Vertex> AbdomenAnchor)
+{
+    /// <summary>Where each open cut or stab can bleed from: three skin points at its centre, in bind space.</summary>
+    public IReadOnlyList<BodyWoundBleed> Bleeds { get; init; } = [];
+}
+
+/// <summary>
+/// An open wound's bleeding: <see cref="Born"/> is the tick it opened, <see cref="Age"/> its wound clock, <see cref="Depth"/> 0-1.
+/// <see cref="Anchor"/> is where it flows from, a spot picked along the cut; <see cref="Centre"/>, <see cref="Along"/> (unit, bind
+/// space) and <see cref="HalfLength"/> describe the whole opening, which its blood runs start from.
+/// </summary>
+internal sealed record BodyWoundBleed(long Born, int Age, float Depth, Vertex[] Anchor, Vertex Centre, Vector3 Along, float HalfLength);
 
 /// <summary>Projects the pinned wound marks into shallow outward-facing pockets; the opposite body surface is never opened.</summary>
 internal static class BodyWoundGeometry
@@ -14,7 +25,10 @@ internal static class BodyWoundGeometry
     const int MaximumMarks = 64, PocketSections = 6, ReliefSections = 18, SlashSections = 12;
     readonly record struct Triangle(Vertex A, Vertex B, Vertex C, int Group);
     readonly record struct Mark(string A, string B, float T, Vector3 Side, WoundShape Shape, float Size, int Age,
-        bool Abdomen = false, int Segment = -1);
+        bool Abdomen = false, int Segment = -1)
+    {
+        public long Born { get; init; }
+    }
     readonly record struct Frame(Vector3 Centre, Vector3 Normal, Vector3 Along, Vector3 Across, float HalfLength, float Chart, float Depth,
         int Group, float Reach);
 
@@ -34,6 +48,7 @@ internal static class BodyWoundGeometry
         }
         var skin = new List<CutVolume>(); var cloth = new List<CutVolume>(); var relief = new List<Vertex>();
         IReadOnlyList<Vertex> abdomenAnchor = [];
+        var bleeds = new List<BodyWoundBleed>();
         uint blood = unchecked((uint)look.Race.GetInt("blood colour", 0x800000)) & 0xFFFFFF;
         bool robot = look.Race.GetBool("is robot");
         foreach (var mark in Marks(state).Take(MaximumMarks))
@@ -87,6 +102,17 @@ internal static class BodyWoundGeometry
                 abdomenAnchor = Array.AsReadOnly(new[] { centre, right, above });
                 if (anchorsOnly) return new([], [], null, abdomenAnchor);
             }
+            if (!robot && mark.Shape.Kind is WoundKind.Slash or WoundKind.Thrust)
+            {
+                // The flow wells up somewhere along the opening, a different spot for each wound.
+                ulong pick = unchecked((ulong)mark.Born * 0x9E3779B97F4A7C15UL ^ (ulong)(uint)mark.Age * 0xBF58476D1CE4E5B9UL);
+                pick ^= pick >> 31;
+                float spot = ((pick & 0xFFFF) / 65535f * 2 - 1) * halfLength * .8f;
+                var well = Project(local, centre.Position + along * spot, normal, 1) ?? centre;
+                var right = Project(local, well.Position + along * .1f, normal, 1) ?? well;
+                var above = Project(local, well.Position + side * .1f, normal, 1) ?? well;
+                bleeds.Add(new(mark.Born, mark.Age, Math.Clamp(mark.Shape.Depth, 0, 1), [well, right, above], centre, along, halfLength));
+            }
             if (!robot && mark.Shape.Kind == WoundKind.Slash)
             {
                 float start = -halfLength * .91f;
@@ -113,7 +139,8 @@ internal static class BodyWoundGeometry
                 }
             Patch(local, frame, mark.Shape, robot, blood, relief);
         }
-        return new(skin.AsReadOnly(), cloth.AsReadOnly(), relief.Count == 0 ? null : MeshCut.FromTriangles(relief, body.SkeletonName), abdomenAnchor);
+        return new(skin.AsReadOnly(), cloth.AsReadOnly(), relief.Count == 0 ? null : MeshCut.FromTriangles(relief, body.SkeletonName), abdomenAnchor)
+            { Bleeds = bleeds.AsReadOnly() };
     }
 
     /// <summary>Builds a tapered incision and its lining from the same footprint on the skin.</summary>
@@ -200,27 +227,27 @@ internal static class BodyWoundGeometry
         {
             var w = entry.Mark; float off = w.Age * 37 % 7 / 3f - 1;
             yield return new("Bip01 Pelvis", "Bip01 Neck", (entry.Region == 0 ? .7f : entry.Region == 1 ? .35f : .5f) + off * .13f,
-                Vector3.Normalize(new(off * .95f, 0, entry.Region == 2 ? -1 : 1)), Turn(w), w.Size, w.Age, entry.Region == 1);
+                Vector3.Normalize(new(off * .95f, 0, entry.Region == 2 ? -1 : 1)), Turn(w), w.Size, w.Age, entry.Region == 1) { Born = w.Born };
         }
         foreach (var entry in state.Entries.Where(entry => entry.Region < 0).OrderByDescending(entry => entry.Mark.Age))
         {
             var w = entry.Mark; var shape = Turn(w);
-            if (w.Segment == 9) { yield return new("Bip01 Pelvis", "Bip01 Neck", w.T, w.Side, shape, w.Size, w.Age, w.T <= .54f); continue; }
+            if (w.Segment == 9) { yield return new("Bip01 Pelvis", "Bip01 Neck", w.T, w.Side, shape, w.Size, w.Age, w.T <= .54f) { Born = w.Born }; continue; }
             if (w.Segment == 8)
             {
                 float lateral = (w.Born == 0 ? w.Age : w.Born) % 2 == 0 ? .9f : -.9f;
-                yield return new("Bip01 Neck", "Bip01 Head", 2.2f + w.T, new(lateral, .5f, .2f * w.Side.Z), shape, w.Size, w.Age);
+                yield return new("Bip01 Neck", "Bip01 Head", 2.2f + w.T, new(lateral, .5f, .2f * w.Side.Z), shape, w.Size, w.Age) { Born = w.Born };
                 continue;
             }
             if (ExtraSite(w) is { } site)
             {
-                yield return new(site.From, site.To, site.Along, site.Side, shape, w.Size, w.Age, Segment: w.Segment);
+                yield return new(site.From, site.To, site.Along, site.Side, shape, w.Size, w.Age, Segment: w.Segment) { Born = w.Born };
                 continue;
             }
             string side = w.Segment < 2 || w.Segment is 4 or 5 ? "L" : "R";
             bool lower = (w.Segment & 1) != 0;
             var (a, b) = w.Segment < 4 ? lower ? ("Forearm", "Hand") : ("UpperArm", "Forearm") : lower ? ("Calf", "Foot") : ("Thigh", "Calf");
-            yield return new($"Bip01 {side} {a}", $"Bip01 {side} {b}", w.T, w.Side, shape, w.Size, w.Age);
+            yield return new($"Bip01 {side} {a}", $"Bip01 {side} {b}", w.T, w.Side, shape, w.Size, w.Age) { Born = w.Born };
         }
     }
     /// <summary>Returns the local anatomy anchor shared by the skin and an overlying garment.</summary>

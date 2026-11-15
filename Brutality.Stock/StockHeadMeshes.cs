@@ -15,13 +15,13 @@ namespace Meitou.Brutality;
 internal static class StockHeadMeshes
 {
     const string PathPrefix = "__meitou_brutality_generated__/";
-    const int MeshLimit = 144;
-    const long ByteLimit = 64L * 1024 * 1024;
+    const int MeshLimit = 216;
+    const long ByteLimit = 96L * 1024 * 1024;
     // Fresh cuts get a small live reserve while older bodies are still moving. Native cache retirement keeps its hard ceiling.
-    const int ForegroundMeshLimit = 168;
-    const long ForegroundByteLimit = 80L * 1024 * 1024;
-    const int ProcessMeshLimit = 256;
-    const long ProcessByteLimit = 96L * 1024 * 1024;
+    const int ForegroundMeshLimit = 240;
+    const long ForegroundByteLimit = 112L * 1024 * 1024;
+    const int ProcessMeshLimit = 352;
+    const long ProcessByteLimit = 136L * 1024 * 1024;
 
     enum Surface { Skin, Wound, Anatomy, Section, Bruise, Equipment, WeaponBlood, GroundWeapon }
 

@@ -154,6 +154,14 @@ internal sealed class MasterImpactFeed
             Console.WriteLine($"Brutality stock organic limb stream owner={request.Owner} slot={request.Shape.LimbSlot}");
     }
 
+    internal static void BeginBleed(object host, CharacterId owner, int wound, float depth, uint blood,
+        Func<int, CutFluidContact?> follow, double time)
+    {
+        if (active is not { } feed || feed.SceneForHost(host) is not { } scene || !feed.OrganicEffectsEnabled(host)) return;
+        if (scene.Blood.BeginWound(owner, wound, time, blood, depth, follow) && feed.trace)
+            Console.WriteLine(FormattableString.Invariant($"Brutality stock wound bleed owner={owner} wound={wound} depth={depth:F2} contact={follow(0)?.Position.ToString() ?? "none"} sources={scene.Blood.SourceCount}"));
+    }
+
     bool OrganicEffectsEnabled(object host) => !particlesDisabled
         && optionsField.GetValue(host) is { } options && bloodField.GetValue(options) is true;
 

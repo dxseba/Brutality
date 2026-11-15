@@ -44,6 +44,18 @@ public sealed partial class LiquidBloodSimulation(Random random)
     internal bool BeginLimb(CharacterId owner, int slot, double born, Vector2 along, uint colour, Func<int, CutFluidContact?> follow) =>
         slot is >= 0 and < 4 && Begin(owner, slot + 1, born, along, colour, follow, 1.55f, .63f);
 
+    /// <summary>
+    /// A wound bleeding: one slow stream from the skin at <paramref name="follow"/>(0), from 2 s for a graze to 6 s for a deep cut.
+    /// Keeps a quarter of the sources free for severed parts, and starts each wound (<paramref name="wound"/>) once.
+    /// </summary>
+    internal bool BeginWound(CharacterId owner, int wound, double born, uint colour, float depth, Func<int, CutFluidContact?> follow)
+    {
+        if (sources.Count >= SourceLimit * 3 / 4 || !float.IsFinite(depth)) return false;
+        depth = Math.Clamp(depth, 0, 1);
+        return Begin(owner, 16 + (wound & 0x3FFFFFFF), born, Vector2.Zero, colour, half => half == 0 ? follow(0) : null,
+            2f + 4f * depth, .38f + .42f * depth);
+    }
+
     bool Begin(CharacterId owner, int part, double born, Vector2 along, uint colour, Func<int, CutFluidContact?>? follow,
         float duration, float strength, bool mechanical = false)
     {

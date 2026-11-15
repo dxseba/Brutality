@@ -13,7 +13,10 @@ internal static class StockWoundBuild
     internal readonly record struct HeadBounds(int Bone, Vector3 Centre, Vector3 HalfExtent);
     internal sealed record Geometry(OgreMesh? Body, IReadOnlyList<(OgreMesh Mesh, string Label)> Tissue,
         IReadOnlyList<(CharacterPart Part, OgreMesh? Mesh)> Equipment, Geometry? Detached = null, WoundSpill? Spill = null,
-        Vertex[]? PunchExit = null, HeadBounds? Bounds = null, Vertex[]? PunchEntry = null, StockVestTears.Payload? VestTears = null);
+        Vertex[]? PunchExit = null, HeadBounds? Bounds = null, Vertex[]? PunchEntry = null, StockVestTears.Payload? VestTears = null)
+    {
+        public IReadOnlyList<BodyWoundBleed> Bleeds { get; init; } = [];
+    }
 
     internal static Geometry? Build(string folder, CharacterRigs rigs, CharacterAppearance look, StockWoundRules.View view,
         CharacterAppearance? looseHead, CancellationToken cancellation, GarmentDamageActor? garments = null)
@@ -36,6 +39,8 @@ internal static class StockWoundBuild
     {
         cancellation.ThrowIfCancellationRequested();
         punchVolume = null;
+        // Cut-off fingers are removed from the body mesh (the human skeletons have no finger bones) and capped at the knuckle.
+        var fingerCut = look.Race.GetBool("is robot") ? null : StockFingerMesh.Build(body, rig, look, view.CutFingers, view.CutToes);
 
         // The stock renderer cannot project a bruise into skin and cloth materials. Its standalone
         // opaque crush cards can cover clothes or hover over a missing head. Keep the actual cuts.
@@ -75,6 +80,10 @@ internal static class StockWoundBuild
 
         cancellation.ThrowIfCancellationRequested();
         var volumes = new List<CutVolume>(ordinary.Skin);
+        if (fingerCut is not null)
+        {
+            if (fingerCut.Stumps is { } stumps) tissue.Add((stumps, "fracture surface"));
+        }
         if (severe is not null) volumes.AddRange(severe.Skin);
         if (punch is not null) volumes.Add(punch.Skin);
         var rules = new List<CutHalfspace>(severe?.Rules ?? []);
@@ -86,12 +95,17 @@ internal static class StockWoundBuild
         OgreMesh? skin = null;
         bool shaved = look.Character?.GetBool("shaved") == true;
         var flesh = robot ? new Vector4(.14f, .15f, .16f, 1) : StockTissuePalette.For(look).Flesh;
-        if (volumes.Count > 0 || rules.Count > 0)
+        if (volumes.Count > 0 || rules.Count > 0 || fingerCut is not null)
         {
-            var clipped = MeshCut.Clip(body, rig, rules, look.PoseWeights, shaved, removeVolumes: volumes, buildCaps: false);
+            var clipped = MeshCut.Clip(body, rig, rules, look.PoseWeights, shaved, removeVolumes: volumes, buildCaps: false,
+                indexOverrides: fingerCut?.Indices);
             if (!clipped.HasTriangles) return null;
             skin = clipped.Skin;
         }
+        // Blood run down from the open cuts, on the skin here and on the garments over it below.
+        bool bleeding = StockWoundPresentation.Bleeding && ordinary.Bleeds.Count > 0;
+        var runs = new List<Vertex>();
+        if (bleeding) StockBloodTrails.Add(runs, skin ?? body, rig, look, ordinary.Bleeds);
         if (view.Bruises is { HasAny: true } bruises && StockBruiseGeometry.Build(skin ?? body, rig, look, bruises) is { } bruise)
         {
             tissue.Add((bruise, "skin bruise"));
@@ -110,9 +124,20 @@ internal static class StockWoundBuild
                 equipment.Add((part, previous));
                 continue;
             }
+            // A glove loses the same fingers, found in its own surface.
+            // Boots cover the toes; leave them whole. A glove loses the cut fingers.
+            if (part.Slot == AttachSlot.Gloves && view.CutFingers != 0 && (previous ?? ReadEquipment(part)) is { } glove
+                && StockFingerMesh.Build(glove, rig, look, view.CutFingers, 0) is { } gloveCut)
+            {
+                var cutGlove = MeshCut.Clip(glove, rig, [], buildCaps: false, indexOverrides: gloveCut.Indices);
+                equipment.Add((part, cutGlove.HasTriangles ? cutGlove.Skin : glove));
+                equipmentChanged = true;
+                continue;
+            }
             bool hair = part.Slot is AttachSlot.Hair or AttachSlot.Beard;
             var pockets = hair ? retainLimbEquipment ? [] : severe?.Hair ?? []
-                : part.Slot is AttachSlot.Body or AttachSlot.Shirt or AttachSlot.Legs or AttachSlot.Neck ? punchedClothing : [];
+                : part.Slot is AttachSlot.Body or AttachSlot.Shirt or AttachSlot.Legs or AttachSlot.Neck ? punchedClothing
+                : [];
             var marks = garments?.Items.FirstOrDefault(item => item.Parts.Any(worn => ReferenceEquals(worn, part)
                 || worn.Record.StringId == part.Record.StringId && worn.Slot == part.Slot && worn.Field == part.Field))?.Marks;
             if (pockets.Count == 0 && marks is not { Length: > 0 })
@@ -168,11 +193,18 @@ internal static class StockWoundBuild
                     yield return under;
         }
 
+        if (bleeding)
+            foreach (var (part, mesh) in equipment)
+                if (part.Mode == AttachMode.SharedSkeleton && !StockHeadMeshes.IsTissue(part.Mesh)
+                    && part.Slot is AttachSlot.Body or AttachSlot.Shirt or AttachSlot.Legs
+                    && (mesh ?? ReadEquipment(part)) is { } worn)
+                    StockBloodTrails.Add(runs, worn, rig, look, ordinary.Bleeds, lift: .15f);
+        if (StockBloodTrails.Mesh(runs, body.SkeletonName) is { } soaked) tissue.Add((soaked, "skin bruise"));
         var vestTears = garments is not null ? StockVestTears.Build(body, rig, look, garments) : null;
         if (trace && vestTears is not null) Console.WriteLine("Brutality stock vest tear ready");
         if (skin is null && tissue.Count == 0 && !equipmentChanged && vestTears is null) return null;
         if (split is not { } plane) return new(skin, tissue, equipment, Spill: spill, PunchExit: punch?.Exit,
-            PunchEntry: punch?.Entry, VestTears: vestTears);
+            PunchEntry: punch?.Entry, VestTears: vestTears) { Bleeds = ordinary.Bleeds };
 
         var detachedTissue = new List<(OgreMesh Mesh, string Label)>();
         var looseRule = new CutHalfspace(plane, 1, organicNeck ? -1 : 7, RejectOtherGroups: !organicNeck, MorphedDistance: true);
@@ -196,7 +228,7 @@ internal static class StockWoundBuild
         if ((organicNeck ? NeckBacking(-1) : Backing(-1)) is { } cover) tissue.Insert(0, (cover, label));
         if (!organicNeck) AddSplitInterior(folder, body, look, rig, plane, tissue, detachedTissue, cancellation);
         if (looseHead is null || detached is null) return new(skin, tissue, equipment, Spill: spill, PunchExit: punch?.Exit,
-            PunchEntry: punch?.Entry, VestTears: vestTears);
+            PunchEntry: punch?.Entry, VestTears: vestTears) { Bleeds = ordinary.Bleeds };
         if ((organicNeck ? NeckBacking(1) : Backing(1)) is { } face) detachedTissue.Insert(0, (face, label));
         var accessories = new List<(CharacterPart Part, OgreMesh? Mesh)>();
         foreach (var part in looseHead.Parts)
@@ -216,7 +248,7 @@ internal static class StockWoundBuild
         HeadBounds? detachedBounds = rig.Handle("Bip01 Head") is int head
             ? new(head, (detached.Min + detached.Max) * .5f, (detached.Max - detached.Min) * .5f) : null;
         return new(skin, tissue, equipment, new(detached.Skin, detachedTissue, accessories, Bounds: detachedBounds), spill, punch?.Exit,
-            PunchEntry: punch?.Entry, VestTears: vestTears);
+            PunchEntry: punch?.Entry, VestTears: vestTears) { Bleeds = ordinary.Bleeds };
 
         OgreMesh? NeckBacking(int side)
         {

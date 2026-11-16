@@ -1,7 +1,7 @@
 [h1]BRUTALITY - gore and dismemberment for MeitouClient[/h1]
 
 [b]Requires MeitouClient[/b], the open-source Kenshi engine. This is a Meitou code mod (a DLL), so the original Kenshi executable will not load it.
-Built for MeitouClient 0.18.1.
+Built for MeitouClient 0.20.
 [b]Mature content:[/b] graphic violence, dismemberment and gore.
 
 [hr][/hr]
@@ -24,13 +24,18 @@ Brutality is a skill your characters earn in battle. The better they get, the mo
 [h2]Features[/h2]
 [list]
 [*][b]Directional cuts[/b] of heads and limbs that follow the direction of the swing, rare paired arm or leg loss, and head fragments with brains.
+[*][b]Severed fingers and toes:[/b] heavy cuts to the arms and legs can take fingers and toes off, leaving a stump. Blunt hits bruise them instead. A full heal restores them.
+[*][b]Bleeding wounds:[/b] fresh wounds bleed, and the blood runs down the skin and clothes and stays there.
 [*][b]Torso cleaves:[/b] a lethal blade slash to the chest or stomach (at least 70 cut damage and 75% of the part's health) splits the body into articulated halves, with ribs, organs and attached intestines.
+[*][b]Flying organs:[/b] a torso cleave throws real organs out of the body, from the heart and lungs to the liver and bowels. Each tears in two, and they tumble, roll and land with a spatter of blood.
+[*][b]Falling brains:[/b] when a head is split, the brain sometimes slips out of the skull and falls to the ground, leaving the bone inside the skull bare.
+[*][b]Bolt and arrow wounds:[/b] crossbow bolts leave a puncture where they went in, and a hard shot through a limb or the head leaves an exit wound too. The clothes over the hole tear, and the wound bleeds.
 [*][b]Martial arts punch-through:[/b] a crushing unarmed blow to the chest or stomach leaves a hole straight through the body, with visible ribs and organs. You can see the background through it.
 [*][b]Head bursts:[/b] an unarmed blow that destroys an organic head scatters skull fragments, brain and blood.
 [*][b]Race-coloured blood:[/b] drops, streams and splatter in each race's own blood colour.
 [*][b]Bloody weapons[/b] that keep their stain when dropped and picked up again.
 [*][b]Robots and skeletons[/b] break mechanically, with sparks, electrical discharge, smoke, cables and scrap instead of flesh. Punching through a robot leaves a metal opening.
-[*][b]Carry and loot[/b] each torso half separately with the native carry animation. Equipment is cut and shared between the halves.
+[*][b]Carry and loot[/b] each torso half separately. A carried half is held at its middle over the shoulder, and its head, arms and legs hang as a ragdoll and swing as you walk. Equipment is cut and shared between the halves.
 [*][b]Cut armour and clothing[/b] that tears where the body is cut.
 [*][b]Targeted attacks:[/b] pick the body part to strike on a downed enemy, and your character walks up and aims for it.
 [*][b]Saves:[/b] torso halves, detached heads and severed limbs are saved with their wounds and poses. Progression and wounds carry over from earlier Brutality versions.
@@ -47,14 +52,15 @@ Brutality is a skill your characters earn in battle. The better they get, the mo
 
 [h2]Settings[/h2]
 [list]
-[*][b]Settings > Mod settings > Brutality:[/b] switch gore on or off (restart required) and tune the punch-through: on/off, killing blows only, the damage threshold (default 50% of the part's health) and the hole size.
+[*][b]Settings > Mod settings > Brutality:[/b] switch gore on or off (restart required) and tune the punch-through: on/off, killing blows only, the damage threshold (default 50% of the part's health) and the hole size. Separate switches for severed fingers and toes, wound bleeding and flying organs.
 [*][b]Brutality panel in game:[/b] show or hide the skill HUD and the body-part labels (Alt).
 [/list]
 
 [h2]Notes[/h2]
 [list]
 [*]Keep only [b]one Brutality build[/b] active at a time.
-[*]Gore geometry is prepared in the background, so a cut can take a few frames to appear in large fights. If a cut cannot be built, the normal body is shown.
+[*]Gore geometry is prepared in the background, so a cut can take a few frames to appear in large fights. If a cut cannot be built, the normal body is shown. When many bodies are wounded, the oldest corpses lose their wounds first so new ones keep showing.
+[*]Dead Cannibals and Fishmen lie on the ground instead of floating.
 [*]Short-lived effects (flying blood, sparks, head-burst debris) are not restored after loading. Bodies, halves, heads, limbs and intestines are.
 [*]Body fragments collide with the ground and push nearby ragdolls, but they run in their own physics scene.
 [/list]

@@ -8,6 +8,8 @@ Built for MeitouClient 0.20.
 
 Brutality is a skill your characters earn in battle. The better they get, the more brutal their finishing blows become: heads and limbs cut clean off, torsos cleaved in two, punches that go right through the body and heads that burst. Everything is physical. Fragments are ragdolls that tumble, land and stay in the world, and you can carry them, loot them and keep them in your save.
 
+[b]Want all the gore right away?[/b] Turn on [b]Gore without progression[/b] in [i]Settings > Mod settings > Brutality[/i]. Every fighter then has all the gore from the start, as at Brutality 100: no grinding needed.
+
 [h2]How it works[/h2]
 [list]
 [*][b]A new skill.[/b] Brutality appears in the Combat column of the skills window. It trains on melee hits against enemies who can fight back. Stronger opponents teach more. Helpless targets and overkill damage teach nothing.
@@ -52,7 +54,7 @@ Brutality is a skill your characters earn in battle. The better they get, the mo
 
 [h2]Settings[/h2]
 [list]
-[*][b]Settings > Mod settings > Brutality:[/b] switch gore on or off (restart required) and tune the punch-through: on/off, killing blows only, the damage threshold (default 50% of the part's health) and the hole size. Separate switches for severed fingers and toes, wound bleeding and flying organs.
+[*][b]Settings > Mod settings > Brutality:[/b] switch gore on or off (restart required), and [b]Gore without progression[/b] to unlock every gore tier at once and tune the punch-through: on/off, killing blows only, the damage threshold (default 50% of the part's health) and the hole size. Separate switches for severed fingers and toes, wound bleeding and flying organs.
 [*][b]Brutality panel in game:[/b] show or hide the skill HUD and the body-part labels (Alt).
 [/list]
 

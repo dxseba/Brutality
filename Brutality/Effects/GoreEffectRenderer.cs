@@ -92,13 +92,28 @@ internal sealed unsafe class GoreEffectRenderer : IDisposable
             new LegacyProgram.Attribute(default, InternalFormat.Rgb32F, stride, false)], default);
         return;
 
-        Texture Load(string name)
-        {
-            string path = Meitou.Content.GameFiles.Resolve(Path.Combine(modFolder, "assets", "effects", name));
-            if (!File.Exists(path)) throw new FileNotFoundException($"Missing Brutality effect sprite {name}", path);
-            return new(gpu, TextureLoader.LoadFile(path, allMips: false).Levels[0], "Brutality " + name);
-        }
+        Texture Load(string name) => new(gpu, Decoded(modFolder, name).GetAwaiter().GetResult(), "Brutality " + name);
     }
+
+    static readonly System.Collections.Concurrent.ConcurrentDictionary<string, Task<RgbaImage>> decoded = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// Starts decoding the effect sprites on a worker, so the renderer made at the first effect only uploads them (the electric arc alone is a
+    /// 4 MB image, decoded in that frame before).
+    /// </summary>
+    internal static void Preload(string modFolder)
+    {
+        foreach (var name in Sprites) _ = Decoded(modFolder, name);
+    }
+
+    static readonly string[] Sprites = ["robot-electric-arc.png", "robot-spark.png"];
+
+    static Task<RgbaImage> Decoded(string modFolder, string name) => decoded.GetOrAdd(name, _ => Task.Run(() =>
+    {
+        string path = Meitou.Content.GameFiles.Resolve(Path.Combine(modFolder, "assets", "effects", name));
+        if (!File.Exists(path)) throw new FileNotFoundException($"Missing Brutality effect sprite {name}", path);
+        return TextureLoader.LoadFile(path, allMips: false).Levels[0];
+    }));
 
     public void Prepare(GoreEffectsSimulation scene, Matrix4x4 projection, Matrix4x4 view, Vector3 cameraEye, bool enabled, Vector3 sunDirection)
     {

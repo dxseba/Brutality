@@ -61,6 +61,7 @@ internal static partial class EffectsBridge
     public static void Install(ModContext context, string modFolder, RenderResources source)
     {
         resources = source; folder = modFolder;
+        GoreEffectRenderer.Preload(modFolder);
         RenderBridge.AfterFill = Capture;
         context.AddSystem("organ-labels", _ => new BowelLabelSystem(), SystemAnchor.AfterPart(StandardParts.Animation));
         var type = typeof(ParticleRenderer);

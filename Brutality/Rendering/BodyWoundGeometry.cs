@@ -262,6 +262,12 @@ internal static class BodyWoundGeometry
         }
         if (wound.Segment is not (WoundSegments.Cheek or WoundSegments.Jaw)) return null;
 
+        if (wound.Segment == WoundSegments.Jaw && wound.Side.Y > WoundBody.PunctureMark * .5f)
+        {
+            // A bolt's hole: where its line from the base of the skull meets the face, on the side it came from.
+            var flat = Unit(new(wound.Side.X, 0, wound.Side.Z));
+            return ("Bip01 Neck", "Bip01 Head", 1.02f + .1f * wound.T, Unit(new(flat.X * .9f, -.08f, flat.Z)), 7);
+        }
         long seed = wound.Born == 0 ? wound.Age : wound.Born;
         float side = MathF.Abs(wound.Side.X) > .12f ? MathF.Sign(wound.Side.X) : seed % 2 == 0 ? 1 : -1;
         float lateral = (.60f + MathF.Abs(wound.Side.X) * .24f) * side;

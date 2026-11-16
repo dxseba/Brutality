@@ -112,6 +112,7 @@ internal sealed class StockProgression(GameConstants constants, BodyOptions opti
         }
         if (StockWeaponStains.Enabled) StockWeaponStains.Observe(world, hit);
         if (StockHeadRules.Enabled) StockHeadRules.Observe(world, hit);
+        if (StockWoundRules.Enabled && hit.Source == CombatHitSource.Projectile) StockWoundRules.ObserveProjectile(world, hit);
         if ((StockTorsoRules.Enabled || StockWoundRules.Enabled) && hit.Source == CombatHitSource.Melee && hit.VictimWasAlive
             && Find(world, hit.Attacker) is { } source)
         {

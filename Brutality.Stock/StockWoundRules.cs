@@ -153,6 +153,47 @@ internal sealed class StockWoundRules(Func<ChestHoleRule> punchSettings, Func<bo
         return null;
     }
 
+    /// <summary>
+    /// A bolt or arrow that strikes a living character leaves a puncture where it went in, placed and angled as a stab on the part it
+    /// hit. A hard shot through a limb or the neck also leaves a larger, ragged exit wound on the far side, along the same line.
+    /// The new wounds bleed and heal like the others.
+    /// </summary>
+    internal static void ObserveProjectile(World world, in CombatHit hit)
+    {
+        if (hit.Source != CombatHitSource.Projectile || !hit.VictimWasAlive
+            || !world.Characters.TryResolveNext(hit.Victim, out int victim)
+            || world.Characters.Cold(victim) is not { Fighter.IsAnimal: false, Race: { } race, Medical: { } medical } cold
+            || (uint)hit.Part >= (uint)medical.Parts.Count || For(world) is not { } state) return;
+        var struck = medical.Parts[hit.Part];
+        var part = struck.Template;
+        if (part.Type == BodyPartType.Head && medical.Decapitated) return;
+        float maximum = MathF.Max(struck.MaxHp, 1);
+        float piercing = hit.Damage.Pierce + hit.Damage.Cut;
+        if (piercing < MathF.Max(2, maximum * .03f)) return;
+        var actor = state.Find(hit.Victim, cold);
+        // The bone the game stuck this bolt to (its newest), else the part's own.
+        var newest = cold.StuckBolts is { Count: > 0 } bolts && (bolts[^1].Bone == part.BoneName || bolts[^1].Bone == part.BoneName2)
+            ? bolts[^1] : (StuckBolt?)null;
+        string bone = newest?.Bone is { Length: > 0 } stuck ? stuck : part.BoneName;
+        var flight = newest?.Direction;
+        var travel = new Vector2(hit.Travel.X, hit.Travel.Z);
+        float entry = MathF.Min(piercing, maximum * .12f), exitSize = MathF.Min(piercing, maximum * .18f);
+        // The clothes over the hole are torn too, a small hole where the bolt went in (and out), as a stab tears them.
+        var stab = hit with { Source = CombatHitSource.Melee, CutDirection = 4, Damage = hit.Damage with { Cut = 0, Blunt = 0, Pierce = entry } };
+        StockGarmentHits.Observe(world, stab, cold, part, maximum, new DamagePacket(0, 0, entry, 0, 1, 0), CombatWoundMechanism.Thrust, 0);
+        bool entered = actor.Body.ApplyPuncture(hit.Tick, travel, hit.VictimYaw, part, bone, entry, maximum, exit: false, flight);
+        bool through = entered && piercing >= maximum * .35f && (part.LimbSlot is >= 0 and <= 3 || part.Type == BodyPartType.Head);
+        if (through)
+        {
+            var exit = stab with { Travel = -hit.Travel, Damage = stab.Damage with { Pierce = exitSize } };
+            StockGarmentHits.Observe(world, exit, cold, part, maximum, new DamagePacket(0, 0, exitSize, 0, 1, 0), CombatWoundMechanism.Thrust, 0);
+            actor.Body.ApplyPuncture(hit.Tick, travel, hit.VictimYaw, part, bone, exitSize, maximum, exit: true, flight);
+        }
+        state.changed |= entered;
+        if (trace && entered)
+            Console.WriteLine(FormattableString.Invariant($"Brutality stock bolt puncture actor={hit.Victim} part={part.Name} bone={bone} pierce={piercing:F1}/{maximum:F1} exit={through} tick={hit.Tick}"));
+    }
+
     internal static void Observe(World world, in CombatHit hit, float level)
     {
         if (hit.Source != CombatHitSource.Melee || !hit.VictimWasAlive || hit.CutDirection < 0
@@ -496,9 +537,35 @@ internal sealed class StockWoundRules(Func<ChestHoleRule> punchSettings, Func<bo
         return true;
     }
 
+    static readonly bool boltPreview = preview == "bolts";
+
     void Preview(World world)
     {
         if (previewed || world.Tick < 90) return;
+        if (boltPreview)
+        {
+            // Sandbox only: the first living person takes a crossbow bolt in each arm, each leg, the chest and the head, shot from in front.
+            var characters = world.Characters;
+            for (int slot = 0; slot < characters.HighWater; slot++)
+                if (characters.Next[slot] is { Alive: true } next && characters.Cold(slot) is
+                    { IsPlayer: false, Fighter.IsAnimal: false, Medical: { Dead: false } medical } cold)
+                {
+                    previewed = true;
+                    var id = new CharacterId(slot, next.Generation);
+                    float yaw = next.Yaw;
+                    var travel = -new Vector3(MathF.Sin(yaw), 0, MathF.Cos(yaw));
+                    for (int part = 0; part < medical.Parts.Count; part++)
+                    {
+                        var hit = new CombatHit(world.Tick, CombatHitSource.Projectile, CharacterId.None, id, 0, part, part,
+                            new HitDamage(0, 0, medical.Parts[part].MaxHp * .5f), default, default, travel, yaw, -1, false, true, true, false);
+                        ObserveProjectile(world, hit);
+                        // Real damage too, or the wounds heal away at once on a part at full health.
+                        world.Commands.Enqueue(new DebugDamage([id], medical.Parts[part].MaxHp * .3f, medical.Parts[part].Template.StringId) { Tick = world.Tick + 1 });
+                    }
+                    return;
+                }
+            return;
+        }
         if ((fingerPreview | fingerCutPreview | toePreview | toeCutPreview) != 0)
         {
             // Sandbox only: every living person, the player's too, gets the requested cut and broken fingers, the broken with their bruise.

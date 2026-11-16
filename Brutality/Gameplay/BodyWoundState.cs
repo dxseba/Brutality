@@ -117,6 +117,39 @@ public sealed partial class WoundBody
         return applied;
     }
 
+    /// <summary>
+    /// A bolt's puncture, placed where the bolt sits: the game fixes a stuck bolt at the origin of the bone it struck (the joint at the
+    /// top of a thigh, calf, upper arm or forearm; the base of the skull; a spine bone), along its flight. The hole is where that line
+    /// meets the skin on the shooter's side (the far side for an exit), close to the joint. <paramref name="pierce"/> sets its size.
+    /// </summary>
+    internal bool ApplyPuncture(long tick, Vector2 travel, float victimYaw, BodyPartTemplate part, string bone, float pierce, float maximum,
+        bool exit, Vector3? flight = null)
+    {
+        Now = tick;
+        var forward = new Vector2(MathF.Sin(victimYaw), MathF.Cos(victimYaw));
+        // The bolt's own line in the body's frame (x across, z forward) when the game kept it: the hole faces back along it, its rise too.
+        var side = flight is { } line && line.LengthSquared() > 1e-8f
+            ? Vector3.Normalize(exit ? line : -line)
+            : ContactSide(forward, exit ? -travel : travel);
+        float size = WoundPolicy.VisualSize(pierce, maximum, CombatWoundMechanism.Thrust, 0);
+        var input = new WoundInput(4, WoundAttack.Front, false, true, 0, 0, pierce, maximum * .3f, Size: size, WeaponCategory: 0);
+        if (part.LimbSlot is >= 0 and <= 3 and var limb)
+        {
+            bool lower = bone.Contains("Forearm", StringComparison.Ordinal) || bone.Contains("Calf", StringComparison.Ordinal);
+            int segment = (limb switch { 0 => 0, 1 => 2, 2 => 4, _ => 6 }) + (lower ? 1 : 0);
+            return ApplyLimb(segment, .12f, side, 0, input);
+        }
+        if (part.Type == BodyPartType.Head)
+            // The face's own line, not pushed out to a cheek: the jaw site with the side marked exact (y), see BodyWoundGeometry.ExtraSite.
+            return ApplyLimb(WoundSegments.Jaw, .2f, new Vector3(side.X, PunctureMark, side.Z), 0, input);
+        float along = bone.Contains("Spine2", StringComparison.Ordinal) || bone.Contains("Neck", StringComparison.Ordinal) ? .64f
+            : bone.Contains("Spine1", StringComparison.Ordinal) ? .46f : .3f;
+        return ApplyLimb(9, along, side, 0, input);
+    }
+
+    /// <summary>The side's y on a head puncture: the site follows the side exactly instead of a cheek.</summary>
+    internal const float PunctureMark = .5f;
+
     /// <summary>A crush mark over the fingers of one hand, placed where a broken finger lies.</summary>
     internal bool BruiseFingers(in CombatHit hit, float maximum, int weaponCategory, bool left)
     {

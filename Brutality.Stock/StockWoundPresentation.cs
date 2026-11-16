@@ -1,3 +1,4 @@
+using Meitou.Data.Ogre;
 using Meitou.Game.Host;
 using Meitou.Game.Rendering.Frame;
 using System.Collections;
@@ -43,6 +44,9 @@ internal sealed class StockWoundPresentation
         StockHeadMeshes.Cost Cost, long Owner)
     {
         public IReadOnlyList<BodyWoundBleed> Bleeds { get; init; } = [];
+        public OgreMesh? FallenBrain { get; init; }
+        public Vector3 FallenSide { get; init; }
+        public int HeadBone { get; init; } = -1;
         public readonly long UploadQueuedAt = Stopwatch.GetTimestamp();
         public bool Ready;
     }
@@ -261,7 +265,10 @@ internal sealed class StockWoundPresentation
             }
             if (!display.StartedDetached.Contains(owner) && loaded.Contains(cut)
                 && StockNativeHeadFall.StartReplacement(host, headKey, shown.ShownTick + shown.SimulationAlpha))
+            {
                 display.StartedDetached.Add(owner);
+                DropBrain(host, chars, headKey, shownLook.Variant, list.Items[index].Appearance);
+            }
             var head = list.Items[index] with { Appearance = cut };
             if (display.StartedDetached.Contains(owner))
                 head = StockHeadFragments.StartNative(host, shown, chars, actor.Owner, shape, head, bounds);
@@ -500,6 +507,18 @@ internal sealed class StockWoundPresentation
     static void Park(Display display, long owner, Key key, StockHeadMeshes.Cost cost) =>
         display.Parked[owner] = new(key, cost, Stopwatch.GetTimestamp() + Stopwatch.Frequency);
 
+    /// <summary>The loose part's brain, when it has one to lose, slips out of the skull as the part falls away.</summary>
+    void DropBrain(object host, object chars, long headKey, Variant variant, CharacterAppearance look)
+    {
+        if (variant.FallenBrain is not { } brain || variant.HeadBone < 0
+            || lastDrawn.Invoke(chars, [headKey, "Bip01 Head"]) is not ValueTuple<Matrix4x4, CharacterAppearance, Vector3> drawn
+            || states.GetValue(chars) is not IDictionary instances || instances[headKey] is not { } state
+            || bones.GetValue(state) is not Matrix4x4[] palette || (uint)variant.HeadBone >= (uint)palette.Length) return;
+        var head = palette[variant.HeadBone] * drawn.Item1;
+        Effects.StockFlyingOrgans.Brain(host, brain, head, Vector3.TransformNormal(variant.FallenSide, head), Vector2.Zero,
+            unchecked((uint)look.Race.GetInt("blood colour", 0x800000)) & 0xFFFFFF);
+    }
+
     CutFluidContact? WoundContact(object chars, long key, Vertex[] anchor)
     {
         if (lastDrawn.Invoke(chars, [key, "Bip01 Pelvis"]) is not ValueTuple<Matrix4x4, CharacterAppearance, Vector3> drawn
@@ -572,11 +591,11 @@ internal sealed class StockWoundPresentation
             {
                 if (geometry.VestTears is { } vest) StockVestTears.Mark(body, vest);
                 CharacterAppearance? head = geometry.Detached is { } cut && pending.LooseHead is { } loose
-                    ? StockHeadMeshes.CreateWounds(loose, cut.Body, cut.Tissue, cut.Equipment, foreground: foreground) : null;
+                    ? StockHeadMeshes.CreateWounds(loose, cut.Body, cut.Tissue, cut.Equipment, foreground: foreground, headOnly: false) : null;
                 if (geometry.Detached is null || head is not null)
                     variant = new(body, NextKey(display), head, head is null ? 0 : NextKey(display), geometry.Spill,
                         geometry.PunchExit, geometry.Detached?.Bounds, geometry.PunchEntry, pending.Cost!.Value, pending.Owner)
-                        { Bleeds = geometry.Bleeds };
+                        { Bleeds = geometry.Bleeds, FallenBrain = geometry.FallenBrain, FallenSide = geometry.FallenSide, HeadBone = geometry.HeadBone };
                 else StockHeadMeshes.Retire(body);
             }
         }

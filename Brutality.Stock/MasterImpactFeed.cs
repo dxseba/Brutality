@@ -99,6 +99,7 @@ internal sealed class MasterImpactFeed
             request.BloodColour, request.Seed, mechanical, position)
         { ExplosionSeed = (uint)RobotVisualRandom.Mix(request.Seed ^ 0x544F52534FUL) };
         StockRobotDebris.BeginTorso(host, cut, time);
+        if (!mechanical && feed.OrganicEffectsEnabled(host)) StockFlyingOrgans.Torso(host, position, request.Travel, request.BloodColour, request.Seed);
         if (scene.Begin(cut, time) && feed.trace)
             Console.WriteLine($"Brutality stock torso rupture robot={mechanical} at={position}");
     }
@@ -171,6 +172,13 @@ internal sealed class MasterImpactFeed
             || feed.world is not { } world || !feed.OrganicEffectsEnabled(host)) return;
         scene.Blood.SplashHead(at, travel, world.Walkability.GroundHeight(at.X, at.Z, at.Y), blood);
         if (feed.trace) Console.WriteLine($"Brutality stock head burst spray at release: {at}");
+    }
+
+    /// <summary>The spatter a flesh chunk leaves where it lands.</summary>
+    internal static void SplashFlesh(object host, Vector3 at, Vector2 travel, float floor, uint blood)
+    {
+        if (active is not { } feed || feed.SceneForHost(host) is not { } scene || !feed.OrganicEffectsEnabled(host)) return;
+        scene.Blood.SplashImpact(at, travel, floor, blood, 6);
     }
 
     internal static void BeginMechanical(object host, in GoreEffectCut cut, double time)

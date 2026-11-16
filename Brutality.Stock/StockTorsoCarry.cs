@@ -8,7 +8,7 @@ namespace Meitou.Brutality.Physics;
 internal sealed partial class AdvancedFragmentScene
 {
     internal sealed record StockCarryGrip(RigidTransform[] Pose, Vector3 LengthAxis, Vector3[][] Sections,
-        Matrix4x4[]? CarrySkin, bool Lower)
+        Matrix4x4[]? CarrySkin, bool Lower, Vector3[]? Trunk = null, Vector3? Front = null, bool[]? Held = null)
     {
         internal Quaternion Drape(Quaternion orientation, Vector3 carrierForward)
         {
@@ -19,18 +19,26 @@ internal sealed partial class AdvancedFragmentScene
             var axis = Vector3.Transform(LengthAxis, orientation);
             float facing = Vector3.Dot(axis, carrierForward);
             var along = facing < -.08f ? -carrierForward : carrierForward;
-            float pitch = Lower ? .16f : -.12f;
+            float pitch = -.12f;   // the cut end a little lower than the rest
             var draped = along * MathF.Sqrt(1 - pitch * pitch) + Vector3.UnitY * pitch;
             var tilt = Quaternion.Normalize(new Quaternion(Vector3.Cross(axis, draped), 1 + Vector3.Dot(axis, draped)));
-            // Keep the knees and feet hanging down in the native carry pose.
-            if (Lower && CarrySkin is not null)
+            var result = Quaternion.Normalize(tilt * orientation);
+            // Legs straight from the binding pose: rolled about their length so they lie side by side with the backs of the knees
+            // down, and the calves can fold down from them.
+            if (Front is { } front)
             {
-                float angle = 2 * MathF.Acos(Math.Clamp(tilt.W, 0, 1));
-                const float maxLegTilt = MathF.PI / 3;
-                if (angle > maxLegTilt)
-                    tilt = Quaternion.Slerp(Quaternion.Identity, tilt, maxLegTilt / angle);
+                var length = Vector3.Normalize(draped);
+                var now = Vector3.Transform(front, result);
+                now -= length * Vector3.Dot(now, length);
+                var want = Vector3.UnitY - length * Vector3.Dot(Vector3.UnitY, length);
+                if (now.LengthSquared() > 1e-6f && want.LengthSquared() > 1e-6f)
+                {
+                    now = Vector3.Normalize(now); want = Vector3.Normalize(want);
+                    float angle = MathF.Atan2(Vector3.Dot(Vector3.Cross(now, want), length), Vector3.Dot(now, want));
+                    result = Quaternion.Normalize(Quaternion.CreateFromAxisAngle(length, angle) * result);
+                }
             }
-            return Quaternion.Normalize(tilt * orientation);
+            return result;
         }
 
         internal Vector3 Contact(Quaternion orientation, Vector3 armNormal)
@@ -55,7 +63,15 @@ internal sealed partial class AdvancedFragmentScene
                 contact += point;
                 count++;
             }
-            return contact / count;
+            contact /= count;
+            // Wider parts of the trunk away from the section (the shoulders and ribs of an upper half) would sink into the carrier's
+            // shoulder: the half is raised until none of it reaches past the support.
+            if (Trunk is { Length: > 0 } trunk)
+            {
+                float deepest = trunk.Max(point => Vector3.Dot(point, towardArm));
+                if (deepest > reach) contact += towardArm * (deepest - reach);
+            }
+            return contact;
         }
     }
 
@@ -74,7 +90,8 @@ internal sealed partial class AdvancedFragmentScene
         bool lower = !chest && thighs;
         var axis = lower ? upperLegs : spine;
         Matrix4x4[]? carrySkin = null;
-        if (rigs is not null && rigs.For(appearance) is { } setup
+        // The native carry clip folds a whole body at the hips, which would sit a lower half on the shoulder: legs keep the cut's pose.
+        if (!lower && rigs is not null && rigs.For(appearance) is { } setup
             && setup.Rig.BoneCount == definition.BodyOfBone.Length
             && setup.Rig.Layer(rigs.Database, CarrySystem.CarriedClip, setup.Animal) is { } carried)
         {
@@ -109,19 +126,50 @@ internal sealed partial class AdvancedFragmentScene
             }
             finally { rig.Return(scratch); }
         }
+        Vector3? front = null;
+        if (lower && carrySkin is null)
+        {
+            // The pose the legs fell in at the cut (spread, one knee up, twisted) cannot be laid over a shoulder: a lower half is
+            // carried from the skeleton's binding pose, legs straight and together, measured from the knees to the hips.
+            foreach (int index in bodies) pose[index] = definition.Bodies[index].Bind;
+            Vector3? Body(string name) => Array.FindIndex(definition.Bodies, body => body.Name == name) is int i and >= 0 && connected[i]
+                ? definition.Bodies[i].Bind.Position : null;
+            var hips = Body("Bip01 Pelvis") ?? Body("Bip01");
+            var leftKnee = Body("Bip01 L Calf");
+            var rightKnee = Body("Bip01 R Calf");
+            var knees = leftKnee is { } l && rightKnee is { } r ? (l + r) * .5f : leftKnee ?? rightKnee;
+            if (hips is { } top && knees is { } bottom) axis = top - bottom;
+            if (leftKnee is { } leftAt && rightKnee is { } rightAt && Vector3.Cross(leftAt - rightAt, axis) is var facing && facing.LengthSquared() > 1e-6f)
+                front = Vector3.Normalize(facing);
+        }
         axis = float.IsFinite(axis.LengthSquared()) && axis.LengthSquared() > 1e-4f ? Vector3.Normalize(axis) : Vector3.UnitY;
+        // The arm rests on the trunk or, for a lower half, across the thighs.
         var axial = bodies.Where(index => Core(definition.Bodies[index].Name, lower)).ToArray();
         if (axial.Length == 0) axial = [definition.Root];
-        var hulls = axial.Select(index => RagdollCut.Points(definition.Bodies[index]).Select(pose[index].Apply).ToArray())
-            .Where(points => points.Length > 0).ToArray();
+        axial = axial.Where(index => RagdollCut.Points(definition.Bodies[index]).Length > 0).ToArray();
+        var hulls = axial.Select(index => RagdollCut.Points(definition.Bodies[index]).Select(pose[index].Apply).ToArray()).ToArray();
         if (hulls.Length == 0) return new(pose, axis, [[pose[definition.Root].Position]], carrySkin, lower);
 
-        // Intersect only the central body actors at the halfway station. Arms, horns and feet do not move the grip.
+        // The half is held at its balance point: the centre of mass of everything left on it (the head and arms of an upper half, the
+        // legs of a lower one), so as much hangs in front of the shoulder as behind it. The section is still cut through the central
+        // body actors only, so the arm rests on the trunk or the thighs and never on a hand or a foot.
         var ranges = hulls.Select(hull => (Min: hull.Min(point => Vector3.Dot(point, axis)),
             Max: hull.Max(point => Vector3.Dot(point, axis)))).ToArray();
-        float middle = (ranges.Min(range => range.Min) + ranges.Max(range => range.Max)) * .5f;
+        float weight = 0, moment = 0;
+        foreach (int index in bodies)
+        {
+            float mass = MathF.Max(definition.Bodies[index].Mass, 0);
+            weight += mass;
+            moment += mass * Vector3.Dot(pose[index].Position, axis);
+        }
+        float middle = weight > 0 && float.IsFinite(moment / weight) ? moment / weight
+            : (ranges.Min(range => range.Min) + ranges.Max(range => range.Max)) * .5f;
         // Two adjacent colliders can leave a small gap. Use the nearest actual material section in that case.
         float station = ranges.Select(range => Math.Clamp(middle, range.Min, range.Max)).MinBy(value => MathF.Abs(value - middle));
+        // Only the bodies the shoulder passes under are held; the rest of the half is a ragdoll that sags down on either side.
+        var held = new bool[pose.Length];
+        for (int k = 0; k < axial.Length; k++)
+            if (station >= ranges[k].Min - .05f && station <= ranges[k].Max + .05f) held[axial[k]] = true;
         var sections = new List<Vector3[]>();
         foreach (var hull in hulls)
         {
@@ -140,12 +188,14 @@ internal sealed partial class AdvancedFragmentScene
             }
             if (section.Count > 0) sections.Add([.. section]);
         }
-        return new(pose, axis, sections.Count > 0 ? [.. sections] : [[pose[definition.Root].Position]], carrySkin, lower);
+        return new(pose, axis, sections.Count > 0 ? [.. sections] : [[pose[definition.Root].Position]], carrySkin, lower,
+            [.. hulls.Where((_, k) => held[axial[k]]).SelectMany(hull => hull)], front, held);
 
-        static bool Core(string name, bool legs) => name is "Bip01" or "Bip01 Pelvis"
-            || name.StartsWith("Bip01 Spine", StringComparison.Ordinal)
-            || legs && name is "Bip01 L Thigh" or "Bip01 R Thigh";
     }
+
+    static bool Core(string name, bool legs) => name is "Bip01" or "Bip01 Pelvis"
+        || name.StartsWith("Bip01 Spine", StringComparison.Ordinal)
+        || legs && name is "Bip01 L Thigh" or "Bip01 R Thigh";
 
     internal void CarryStockGrip(Piece piece, StockCarryGrip grip, Vector3 support, Quaternion orientation, Vector3 armNormal, bool entering)
     {
@@ -155,7 +205,11 @@ internal sealed partial class AdvancedFragmentScene
         var placement = new RigidTransform(support - Vector3.Transform(contact, orientation), orientation);
         for (int body = 0; body < target.Length; body++)
             if (connected[body]) target[body] = grip.Pose[body].Then(placement);
-        SetCarried(piece, target, connected, connected, entering);
+        // Only what lies on the shoulder is held; everything else hangs from it as a ragdoll and swings as the carrier walks.
+        var pinned = piece.StockGripPinned ??= grip.Held is { } held ? Enumerable.Range(0, connected.Length).Select(body => connected[body] && held[body]).ToArray()
+            : Enumerable.Range(0, connected.Length).Select(body => connected[body] && Core(piece.Definition.Bodies[body].Name, grip.Lower)).ToArray();
+        if (!pinned.Contains(true)) pinned = connected;
+        SetCarried(piece, target, connected, pinned, entering);
     }
 
     internal static void ApplyStockCarryPalette(Piece piece, StockCarryGrip grip, Matrix4x4 inverseWorld,

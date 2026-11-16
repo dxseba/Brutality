@@ -74,14 +74,15 @@ internal static partial class StockHeadAnatomy
     }
 
     internal static OgreMesh? CutInterior(OgreMesh? skull, OgreMesh? brain, SkeletonRig rig, CutHalfspace cut,
-        StockTissuePalette palette, string skeleton, CancellationToken cancellation)
+        StockTissuePalette palette, string skeleton, CancellationToken cancellation, bool emptied = false)
     {
         var tissue = new List<Vertex>();
         var normal = new Vector3(cut.Plane.X, cut.Plane.Y, cut.Plane.Z);
         float length = normal.Length();
         if (!float.IsFinite(length) || length < 1e-5f) return null;
         var depthLimit = new CutHalfspace(-cut.Plane / length * cut.KeepSide + new Vector4(0, 0, 0, 1.2f));
-        CutHalfspace[] band = [cut, depthLimit];
+        // The brain hides all but a band of bone along the cut; a skull it fell out of shows its whole inside.
+        CutHalfspace[] band = emptied ? [cut] : [cut, depthLimit];
         var section = new NativeSectionCut(cut.Plane, cut.KeepSide, FullBody: true);
         Add(skull, isBrain: false);
         Add(brain, isBrain: true);
@@ -96,7 +97,21 @@ internal static partial class StockHeadAnatomy
             cancellation.ThrowIfCancellationRequested();
             var skin = MeshCut.Clip(source, rig, band, buildCaps: false);
             if (!skin.HasTriangles) return;
-            foreach (var vertex in Triangles(skin.Skin, rig)) tissue.Add(vertex);
+            var shell = Triangles(skin.Skin, rig).ToArray();
+            foreach (var vertex in shell) tissue.Add(vertex);
+            // The atlas skull is the bone's outer surface, facing out: seen from inside an emptied skull it is culled away. Its inside
+            // is given a lining facing in, a little within the bone. The cavity is in its own shadow, so the lining is a pale bone,
+            // brighter than the outer table, to read as bone and not as a dark hole.
+            if (emptied && !isBrain)
+            {
+                var pale = Vector4.Min(Vector4.Lerp(palette.Bone, Vector4.One, .45f) * 1.15f, Vector4.One);
+                for (int i = 0; i + 2 < shell.Length; i += 3)
+                    foreach (int k in new[] { 0, 2, 1 })
+                    {
+                        var v = shell[i + k];
+                        tissue.Add(v with { Position = v.Position - v.Normal * .008f, Normal = -v.Normal, Colour = pale with { W = v.Colour.W } });
+                    }
+            }
             var full = Triangles(source, rig).ToArray();
             var cap = NativeSectionGeometry.Build(full, [], section, brainSection: isBrain,
                 weldDistance: .002f, corticalColour: isBrain ? null : palette.Bone);

@@ -58,6 +58,7 @@ public sealed class BrutalityMod : IMod
         StockProgression.Install(context, () => settings.HudButton);
         StockSandboxProfile.Install(context, settings.DeveloperTools);
         if (settings.DeveloperTools) StockDebugPreview.Install(context);
+        StockJitWarmup.Start();
         if (StockLimbRules.Enabled) context.Log("Brutality stock limb fragments initialized");
         if (StockTorsoRules.Enabled) context.Log("Brutality stock torso fragments initialized");
         if (StockHeadRules.Enabled) context.Log("Brutality stock head fragments initialized");

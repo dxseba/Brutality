@@ -155,7 +155,7 @@ internal static class StockLimbRules
             || table.Cold(contact.Attacker.Slot)?.Fighter is not { IsAnimal: false } source
             || __instance.LimbPart(slot ^ 1) is not { Limb: LimbState.Original or LimbState.Crushed, Template.Severance: true } other
             || other.Template.Type != __instance.Parts[part].Template.Type) return;
-        float level = StockProgression.For(contact.World)?.LevelFor(contact.World, contact.Attacker) ?? 0;
+        float level = StockProgression.For(contact.World)?.GoreLevelFor(contact.World, contact.Attacker) ?? 0;
         ulong counter = CombatRolls.BlowCounter(contact.Attacker.Slot, contact.Sequence, contact.Blow, 0);
         float roll = Rng.Float(Rng.Hash(contact.World.Seed, Rng.Key(contact.Owner) ^ 0x504149524544UL, chancePurpose, counter));
         var mechanism = CombatWoundMechanisms.Classify(source, contact.Packet, contact.Direction);

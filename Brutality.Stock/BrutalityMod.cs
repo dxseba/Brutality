@@ -57,6 +57,7 @@ public sealed class BrutalityMod : IMod
         StockSandboxCombatProbe.Install(context);
 #endif
         StockSaveMigration.Install(context);
+        StockProgression.Unrestricted = () => settings.GoreWithoutProgression;
         StockProgression.Install(context, () => settings.HudButton);
         StockSandboxProfile.Install(context, settings.DeveloperTools);
         if (settings.DeveloperTools) StockDebugPreview.Install(context);
@@ -72,6 +73,9 @@ public sealed class BrutalityMod : IMod
         public bool DeveloperTools { get; set; }
         [Setting("Brutality (restart required)", Hint = "Enables Brutality progression, advanced wounds and extra combat effects.")]
         public bool Enabled { get; set; } = true;
+
+        [Setting("Gore without progression", Hint = "On: every fighter has all the gore from the start (decapitations, cleaves, head bursts), as at Brutality 100. Off: gore unlocks as the Brutality skill rises.")]
+        public bool GoreWithoutProgression { get; set; }
 
         [Setting("Brutality button on the HUD",
             Hint = "Shows a Brutality button and panel at the top right. The skill is always in the Combat column of the skills window.")]

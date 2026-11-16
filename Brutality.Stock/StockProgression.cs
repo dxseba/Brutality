@@ -36,6 +36,12 @@ internal sealed class StockProgression(GameConstants constants, BodyOptions opti
     internal static StockProgression? For(World world) => worlds.TryGetValue(world, out var progression)
         ? progression : world.Systems.OfType<StockProgression>().FirstOrDefault();
     internal float LevelFor(World world, CharacterId id) => Find(world, id)?.Progress.Level ?? 0;
+
+    /// <summary>The "Gore without progression" setting: every gore tier open to everyone, whatever their Brutality level.</summary>
+    internal static Func<bool> Unrestricted = () => false;
+
+    /// <summary>The level the gore rules use: the earned Brutality level, or the maximum while the setting opens every tier.</summary>
+    internal float GoreLevelFor(World world, CharacterId id) => Unrestricted() ? BrutalityProgress.MaximumLevel : LevelFor(world, id);
     internal bool TryExperience(CharacterId id, out float experience) => published.TryGetValue(id, out experience);
 
     internal static void Install(ModContext context, Func<bool> hudButton)
@@ -116,8 +122,9 @@ internal sealed class StockProgression(GameConstants constants, BodyOptions opti
         if ((StockTorsoRules.Enabled || StockWoundRules.Enabled) && hit.Source == CombatHitSource.Melee && hit.VictimWasAlive
             && Find(world, hit.Attacker) is { } source)
         {
-            if (StockWoundRules.Enabled) StockWoundRules.Observe(world, hit, source.Progress.Level);
-            if (StockTorsoRules.Enabled) StockTorsoRules.Observe(world, hit, source.Progress.Level);
+            float level = Unrestricted() ? BrutalityProgress.MaximumLevel : source.Progress.Level;
+            if (StockWoundRules.Enabled) StockWoundRules.Observe(world, hit, level);
+            if (StockTorsoRules.Enabled) StockTorsoRules.Observe(world, hit, level);
         }
         if (hit.Source != CombatHitSource.Melee || !hit.VictimWasAlive || !StockTrainingHook.TryConsume(world, hit, out var contact)
             || Find(world, hit.Attacker) is not { } attacker) return;

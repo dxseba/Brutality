@@ -126,7 +126,7 @@ internal static class StockHeadGate
             || table.Cold(contact.Victim.Slot) is not { Fighter.IsAnimal: false, Race: { } race }
             || StockProgression.For(world) is not { } progression) return;
 
-        float level = progression.LevelFor(world, contact.Attacker);
+        float level = progression.GoreLevelFor(world, contact.Attacker);
         ulong seed = HeadCutPolicy.VisualSeedFor(world.Seed, contact.Victim, contact.Attacker,
             CombatRolls.BlowCounter(contact.Attacker.Slot, contact.Sequence, contact.Blow, 0));
         var victim = table.Previous[contact.Victim.Slot];

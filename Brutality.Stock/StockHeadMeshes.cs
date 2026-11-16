@@ -263,7 +263,7 @@ internal static class StockHeadMeshes
 
     public static CharacterAppearance? CreateWounds(CharacterAppearance original, OgreMesh? body,
         IReadOnlyList<(OgreMesh Mesh, string Label)> tissue, IReadOnlyList<(CharacterPart Part, OgreMesh? Mesh)> equipment,
-        bool showHead = false, bool foreground = false, bool materialOnly = false)
+        bool showHead = false, bool foreground = false, bool materialOnly = false, bool headOnly = true)
     {
         if (!installed || !drawsTissue || !drawsVertexColours || vertexColoured is null || setHeadless is null
             || setHiddenLimbs is null || setHiddenParts is null
@@ -271,6 +271,9 @@ internal static class StockHeadMeshes
         var surfaces = tissue.Where(surface => HasTriangles(surface.Mesh)).ToArray();
         var look = CopyFull(original);
         if (showHead) setHeadless.Invoke(look, [false]);
+        // A cut-off head draws only the vertices marked as the head's, which the anatomy inside its skull is not: a loose part whose
+        // meshes are already only what it carries is drawn whole.
+        if (!headOnly) setHeadOnly!.Invoke(look, [false]);
         look.Lights.AddRange(original.Lights);
         var result = Register(look, body, body?.SkeletonName, surfaces, equipment, allVertexColours: true, foreground: foreground,
             materialOnly: materialOnly);

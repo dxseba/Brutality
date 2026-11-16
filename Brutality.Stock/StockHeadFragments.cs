@@ -156,7 +156,15 @@ internal sealed class StockHeadFragments
     static void HeadsListed(object __instance, CharacterDrawList list)
     {
         if (installed is { } hooks && StockHostParts.HostOf(__instance) is { } host) hooks.Draw(host, list);
+        // Sandbox probe: hide the bodies so the head fragments under them can be looked at.
+        if (hideBodies && installed is { } probe && StockHostParts.HostOf(__instance) is { } shownHost
+            && probe.session.GetValue(shownHost) is WorldSession { ShownTick: > 240 })
+            for (int i = 0; i < list.Items.Count; i++)
+                if (list.Items[i].Key is >= 0 and < (1L << 40) && list.Items[i].Appearance.BodyMesh is { Length: > 0 } body
+                    && !body.Contains("brutality", StringComparison.OrdinalIgnoreCase) && list.Items[i].Key != 0)
+                    list.Items[i] = list.Items[i] with { Hidden = true };
     }
+    static readonly bool hideBodies = Environment.GetEnvironmentVariable("MEITOU_BRUTALITY_HIDE_BODIES") == "1";
     static void HostFinished(object __instance) => installed?.Reset(__instance);
 
     void Begin(object host, CharacterId victim, CharacterAppearance source, Vector2 travel)
@@ -400,6 +408,9 @@ internal sealed class StockHeadFragments
                     () => fragment.Settled is not null ? fragment.PoolFloor : display.Physics.PoolContact(key),
                     () => display.Active.Contains(fragment));
             }
+            if (built.FallenBrain is { } fallen)
+                Meitou.Brutality.Effects.StockFlyingOrgans.Brain(host, fallen, skin, Vector3.TransformNormal(built.FallenSide, skin), pending.Travel,
+                    unchecked((uint)whole.Appearance.Race.GetInt("blood colour", 0x800000)) & 0xFFFFFF);
             CommitSplit(display, pending, time);
             CaptureSplits(display, time);
         }

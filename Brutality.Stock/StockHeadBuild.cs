@@ -9,7 +9,27 @@ namespace Meitou.Brutality;
 internal static class StockHeadBuild
 {
     internal sealed record Cut(int HeadBone, IReadOnlyList<PreparedHeadBurstShard> Pieces,
-        IReadOnlyDictionary<int, IReadOnlyList<(CharacterPart Part, OgreMesh? Mesh)>>? Equipment = null);
+        IReadOnlyDictionary<int, IReadOnlyList<(CharacterPart Part, OgreMesh? Mesh)>>? Equipment = null)
+    {
+        /// <summary>The brain of the falling half (a debris mesh in head bind space) when it slips out of the skull.</summary>
+        public OgreMesh? FallenBrain { get; init; }
+        /// <summary>The side the falling half lies on (the cut's normal in head bind space).</summary>
+        public Vector3 FallenSide { get; init; }
+    }
+
+    static readonly string? brainDrop = Environment.GetCommandLineArgs().Contains("--sandbox", StringComparer.Ordinal)
+        ? Environment.GetEnvironmentVariable("MEITOU_BRUTALITY_BRAIN_DROP") : null;
+
+    /// <summary>
+    /// Whether the brain slips out of a split head: about two cuts in five, fixed by the cut itself so a reloaded head agrees.
+    /// MEITOU_BRUTALITY_BRAIN_DROP=1 or 0 forces it in the sandbox.
+    /// </summary>
+    internal static bool BrainFalls(HeadCutState cut) => brainDrop switch
+    {
+        "1" => true,
+        "0" => false,
+        _ => (uint)HashCode.Combine(cut.Plane.X, cut.Plane.Y, cut.Plane.Z, cut.Plane.W) % 5 < 2,
+    };
 
     internal static Cut? Build(string folder, CharacterRigs rigs, CharacterAppearance look, HeadCutState cut, CancellationToken cancellation,
         CharacterAppearance? accessorySource = null)
@@ -57,9 +77,17 @@ internal static class StockHeadBuild
             return shards.Count >= 2 ? new(headBone, shards) : null;
         }
         var split = ToBindPlane(cut.Plane, min, max);
-        var halves = PrepareHalves(look, rig, body, skull, brain, mechanical, plane, split, colour, palette, cancellation);
-        return halves.Count == 2 ? new(headBone, halves, CutEquipment(rigs, rig, accessorySource ?? look,
-            split, halves[0].Key, halves[1].Key, cancellation)) : null;
+        bool drop = brain is not null && cut.Mode == HeadCutMode.DetachedSplit && BrainFalls(cut);
+        var halves = PrepareHalves(look, rig, body, skull, brain, mechanical, plane, split, colour, palette, drop, cancellation);
+        if (halves.Count != 2) return null;
+        OgreMesh? fallen = null;
+        if (drop)
+        {
+            // The falling half's brain, cut by the same plane, leaves its skull empty.
+            fallen = Effects.StockFlyingOrgans.BrainMesh(brain!, split);
+        }
+        return new(headBone, halves, CutEquipment(rigs, rig, accessorySource ?? look, split, halves[0].Key, halves[1].Key, cancellation))
+            { FallenBrain = fallen, FallenSide = new(split.X, split.Y, split.Z) };
     }
 
     static IReadOnlyDictionary<int, IReadOnlyList<(CharacterPart Part, OgreMesh? Mesh)>> CutEquipment(CharacterRigs rigs,
@@ -101,7 +129,7 @@ internal static class StockHeadBuild
 
     static IReadOnlyList<PreparedHeadBurstShard> PrepareHalves(CharacterAppearance look, SkeletonRig rig, OgreMesh body,
         OgreMesh? skull, OgreMesh? brain, OgreMesh? mechanical, Vector4 neck, Vector4 cut, Vector4 colour,
-        StockTissuePalette palette, CancellationToken cancellation)
+        StockTissuePalette palette, bool dropBrain, CancellationToken cancellation)
     {
         bool shaved = look.Character?.GetBool("shaved") == true;
         var head = MeshCut.Clip(body, rig, [new(neck, 1, 7, true, MorphedDistance: true)], look.PoseWeights, shaved, buildCaps: false);
@@ -121,7 +149,8 @@ internal static class StockHeadBuild
                 look.PoseWeights, shaved, colour).Wound : piece.Wound;
             if (cap is not null) tissue.Add((cap, "fracture surface"));
             if (body.SkeletonName is { } skeleton
-                && StockHeadAnatomy.CutInterior(skull, brain, rig, rule[0], palette, skeleton, cancellation) is { } organic)
+                && StockHeadAnatomy.CutInterior(skull, dropBrain && side > 0 ? null : brain, rig, rule[0], palette, skeleton, cancellation,
+                    emptied: dropBrain && side > 0) is { } organic)
                 tissue.Add((organic, "skull and brain"));
             if (mechanical is not null)
             {

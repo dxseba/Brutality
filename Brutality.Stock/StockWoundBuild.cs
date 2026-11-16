@@ -16,6 +16,10 @@ internal static class StockWoundBuild
         Vertex[]? PunchExit = null, HeadBounds? Bounds = null, Vertex[]? PunchEntry = null, StockVestTears.Payload? VestTears = null)
     {
         public IReadOnlyList<BodyWoundBleed> Bleeds { get; init; } = [];
+        /// <summary>The loose part's brain when it slips out of the skull (a debris mesh in head bind space), and the side it falls to.</summary>
+        public OgreMesh? FallenBrain { get; init; }
+        public Vector3 FallenSide { get; init; }
+        public int HeadBone { get; init; } = -1;
     }
 
     internal static Geometry? Build(string folder, CharacterRigs rigs, CharacterAppearance look, StockWoundRules.View view,
@@ -226,7 +230,8 @@ internal static class StockWoundBuild
         }
         string label = organicNeck && neckRings.Count > 0 ? "neck muscle and bone section" : "fracture surface";
         if ((organicNeck ? NeckBacking(-1) : Backing(-1)) is { } cover) tissue.Insert(0, (cover, label));
-        if (!organicNeck) AddSplitInterior(folder, body, look, rig, plane, tissue, detachedTissue, cancellation);
+        OgreMesh? fallenBrain = null;
+        if (!organicNeck) AddSplitInterior(folder, body, look, rig, plane, tissue, detachedTissue, view.AttachedHead, ref fallenBrain, cancellation);
         if (looseHead is null || detached is null) return new(skin, tissue, equipment, Spill: spill, PunchExit: punch?.Exit,
             PunchEntry: punch?.Entry, VestTears: vestTears) { Bleeds = ordinary.Bleeds };
         if ((organicNeck ? NeckBacking(1) : Backing(1)) is { } face) detachedTissue.Insert(0, (face, label));
@@ -248,7 +253,8 @@ internal static class StockWoundBuild
         HeadBounds? detachedBounds = rig.Handle("Bip01 Head") is int head
             ? new(head, (detached.Min + detached.Max) * .5f, (detached.Max - detached.Min) * .5f) : null;
         return new(skin, tissue, equipment, new(detached.Skin, detachedTissue, accessories, Bounds: detachedBounds), spill, punch?.Exit,
-            PunchEntry: punch?.Entry, VestTears: vestTears) { Bleeds = ordinary.Bleeds };
+            PunchEntry: punch?.Entry, VestTears: vestTears)
+        { Bleeds = ordinary.Bleeds, FallenBrain = fallenBrain, FallenSide = new(plane.X, plane.Y, plane.Z), HeadBone = rig.Handle("Bip01 Head") ?? -1 };
 
         OgreMesh? NeckBacking(int side)
         {
@@ -304,7 +310,8 @@ internal static class StockWoundBuild
     }
 
     static void AddSplitInterior(string folder, OgreMesh body, CharacterAppearance look, SkeletonRig rig, Vector4 plane,
-        List<(OgreMesh Mesh, string Label)> kept, List<(OgreMesh Mesh, string Label)> detached, CancellationToken cancellation)
+        List<(OgreMesh Mesh, string Label)> kept, List<(OgreMesh Mesh, string Label)> detached, HeadCutState? cut,
+        ref OgreMesh? fallenBrain, CancellationToken cancellation)
     {
         if (look.Race.GetBool("is robot"))
         {
@@ -317,8 +324,13 @@ internal static class StockWoundBuild
         var (skull, brain) = StockHeadAnatomy.Load(folder, rig, body, look, skeleton, min, max, cancellation);
         if (StockHeadAnatomy.CutInterior(skull, brain, rig, new(plane, -1), palette, skeleton, cancellation) is { } stay)
             kept.Add((stay, "skull and brain"));
-        if (StockHeadAnatomy.CutInterior(skull, brain, rig, new(plane), palette, skeleton, cancellation) is { } looseAnatomy)
+        // Now and then the loose part's brain slips out of its skull, which is left empty.
+        bool drop = brain is not null && cut is { Mode: HeadCutMode.AttachedSplit } shape && StockHeadBuild.BrainFalls(shape);
+        if (drop) fallenBrain = Effects.StockFlyingOrgans.BrainMesh(brain!, plane);
+        if (StockHeadAnatomy.CutInterior(skull, drop && fallenBrain is not null ? null : brain, rig, new(plane), palette, skeleton, cancellation,
+                emptied: drop && fallenBrain is not null) is { } looseAnatomy)
             detached.Add((looseAnatomy, "skull and brain"));
+        if (trace) Console.WriteLine($"Brutality stock split interior drop={drop} fallen={fallenBrain is not null} skull={skull is not null} loose={detached.Count}");
 
         void Add(OgreMesh? source, string label)
         {

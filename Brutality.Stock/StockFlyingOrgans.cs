@@ -2,7 +2,10 @@ using System.Collections;
 using System.Numerics;
 using System.Reflection;
 using System.Runtime.CompilerServices;
+using BepuPhysics;
+using BepuPhysics.Collidables;
 using HarmonyLib;
+using Meitou.Brutality.Physics;
 using Meitou.Brutality.Anatomy;
 using Meitou.Brutality.Rendering;
 using Meitou.Data.Ogre;
@@ -12,6 +15,7 @@ using Meitou.Game.Rendering.Gpu;
 using Meitou.Game.Rendering.Objects;
 using Meitou.Modding;
 using Meitou.Simulation;
+using Meitou.Simulation.Ragdolls;
 
 namespace Meitou.Brutality.Effects;
 
@@ -44,7 +48,7 @@ internal sealed class StockFlyingOrgans
     readonly bool trace = Environment.GetEnvironmentVariable("MEITOU_BRUTALITY_TRACE_HITS") == "1";
     readonly bool particlesDisabled = Environment.GetCommandLineArgs().Contains("--no-particles", StringComparer.Ordinal);
 
-    enum Tissue { Heart, Lung, Liver, Bowel }
+    enum Tissue { Heart, Lung, Liver, Bowel, Brain }
 
     /// <summary>An organ: its two halves (reserved mesh names, with the debris texture mark), its centre and its cut's normal in body space.</summary>
     sealed record Organ(string[] Halves, Vector3[] Offsets, Vector3 Centre, Vector3 Normal, Tissue Tissue, int Region);
@@ -57,26 +61,37 @@ internal sealed class StockFlyingOrgans
 
     readonly record struct Request(Vector3 At, Vector2 Travel, uint Blood, ulong Seed, double Born);
 
+    /// <summary>A brain slipping out of a split skull: its mesh name, where its centre and turn start, its scale and the head's travel.</summary>
+    readonly record struct BrainRequest(string Mesh, Vector3 At, Quaternion Rotation, float Scale, Vector3 Out, Vector2 Travel, uint Blood, double Born);
+    static int brains;
+
     sealed class Piece
     {
         public required string Mesh;
         public Vector3 Position, Velocity, Spin, Extent;
         public Quaternion Rotation;
-        public float Floor;
+        public float Floor, Scale = Size;
         public double Born;
         public uint Blood;
         public long Id;
         public int Bounces;
         public bool Resting;
+        public BodyHandle? Body;
+        public TypedIndex Shape;
+        public float DownwardSpeed;
     }
 
     sealed class Scene(World world)
     {
         public readonly World World = world;
         public readonly Queue<Request> Pending = new();
+        public readonly Queue<BrainRequest> Brains = new();
         public readonly List<Piece> Pieces = [];
+        public readonly WalkabilityEnvironment Ground = new(world.Walkability);
+        public RagdollPhysics? Physics;
         public double Clock;
         public bool ClockSet;
+        public float Due;
     }
 
     StockFlyingOrgans(Type host, string folder)
@@ -140,6 +155,114 @@ internal sealed class StockFlyingOrgans
         return false;
     }
 
+    /// <summary>
+    /// The brain of a split head's falling half (from <see cref="BrainMesh"/>, head bind space) slips out of the skull: placed by the
+    /// head bone's world transform at the release, it drops out with the head's travel.
+    /// </summary>
+    internal static void Brain(object host, OgreMesh mesh, Matrix4x4 headWorld, Vector3 outward, Vector2 travel, uint colour)
+    {
+        if (installed is not { } hooks || !hooks.Enabled(host) || hooks.session.GetValue(host) is not WorldSession shown
+            || mesh.Bounds is not { } bounds || !Matrix4x4.Decompose(headWorld, out var scale, out var turn, out _)) return;
+        string name = $"{NamePrefix}brain_{Interlocked.Increment(ref brains)}.mesh";
+        lock (generated) generated[name] = mesh;
+        var scene = hooks.For(host, shown.World);
+        if (scene.Brains.Count >= PendingLimit) scene.Brains.Dequeue();
+        var centre = Vector3.Transform((bounds.Min + bounds.Max) * .5f, headWorld);
+        scene.Brains.Enqueue(new(name + DebrisPiece.TextureMark + TextureName(Tissue.Brain), centre, Quaternion.Normalize(turn),
+            MathF.Abs(scale.X), outward, travel, colour, Now(shown)));
+        if (hooks.trace) Console.WriteLine($"Brutality stock brain slips out at={centre}");
+    }
+
+    void BeginBrain(DebrisRenderer renderer, Scene scene, BrainRequest request, double now)
+    {
+        // A first use uploads this one brain's mesh (a few thousand triangles).
+        if (renderer.Extent(request.Mesh) is not { } extent || !float.IsFinite(extent.LengthSquared())) return;
+        float floor = scene.World.Walkability.GroundHeight(request.At.X, request.At.Z, request.At.Y);
+        if (!float.IsFinite(floor)) return;
+        var travel = request.Travel.LengthSquared() > 1e-6f ? Vector2.Normalize(request.Travel) : Vector2.Zero;
+        ulong random = Rng.Mix((ulong)request.Mesh.GetHashCode() ^ 0x425241494EUL);
+        var axis = Vector3.Normalize(new Vector3(Next(ref random) - .5f, Next(ref random) * .3f, Next(ref random) - .5f) + new Vector3(.01f, 0, 0));
+        scene.Pieces.Add(new Piece
+        {
+            Mesh = request.Mesh, Scale = request.Scale, Extent = extent * request.Scale, Floor = floor, Born = now, Blood = request.Blood,
+            Id = DebrisPiece.NewId(), Position = request.At, Rotation = request.Rotation,
+            // It slides out of the open side of the skull rather than flying: out past the falling half, with a little of its travel.
+            Velocity = Flat(request.Out) * (6 + Next(ref random) * 4) + new Vector3(travel.X * 3, 2 + Next(ref random) * 3, travel.Y * 3),
+            Spin = axis * (1.5f + Next(ref random) * 2.5f),
+        });
+    }
+
+    static Vector3 Flat(Vector3 direction)
+    {
+        direction.Y = 0;
+        return direction.LengthSquared() > 1e-6f ? Vector3.Normalize(direction) : Vector3.UnitX;
+    }
+
+    /// <summary>
+    /// The fallen brain's debris mesh (worker): the fitted brain (head bind space) cut by <paramref name="plane"/>, keeping its positive
+    /// side, the face closed by a fan over the cut's rim (the brain is open gyral surfaces, so a native cap does not close it).
+    /// </summary>
+    internal static OgreMesh? BrainMesh(OgreMesh brain, Vector4 plane)
+    {
+        var normal = new Vector3(plane.X, plane.Y, plane.Z);
+        float length = normal.Length();
+        if (!float.IsFinite(length) || length < 1e-6f) return null;
+        normal /= length;
+        float d = plane.W / length;
+        var surface = new List<Vertex>();
+        var rim = new List<(Vector3 A, Vector3 B)>();
+        foreach (var part in Model.Build(brain, null).Parts)
+            for (int i = 0; i + 2 < part.Indices.Length; i += 3)
+            {
+                var (a, b, c) = (part.Vertices[part.Indices[i]], part.Vertices[part.Indices[i + 1]], part.Vertices[part.Indices[i + 2]]);
+                ClipTriangle(a.Position, b.Position, c.Position, a.Normal, b.Normal, c.Normal, normal, d, -1, surface, rim);
+            }
+        if (surface.Count < 30) return null;
+        var all = surface.Select(v => v with { Uv = new(.26f, .5f) }).ToList();
+        if (rim.Count >= 3)
+        {
+            var hub = Vector3.Zero;
+            foreach (var (a, b) in rim) hub += a + b;
+            hub /= rim.Count * 2;
+            var outward = -normal;
+            foreach (var (a, b) in rim)
+            {
+                var (p, q) = Vector3.Dot(Vector3.Cross(a - hub, b - hub), outward) > 0 ? (a, b) : (b, a);
+                foreach (var corner in new[] { hub, p, q })
+                    all.Add(new Vertex { Position = corner, Normal = outward, Colour = Vector4.One, Weights = new(1, 0, 0, 0), Uv = new(.76f, .5f) });
+            }
+        }
+        Smooth(all, keepFlat: surface.Count);
+        var mesh = MeshCut.FromTriangles(all);
+        mesh.SkeletallyAnimated = false;
+        return mesh;
+    }
+
+    /// <summary>The fallen brain's debris mesh (worker): the cut brain's surface and its face, given the tissue texture's coordinates.</summary>
+    internal static OgreMesh? BrainMesh(OgreMesh surface, OgreMesh? face)
+    {
+        var all = new List<Vertex>();
+        Add(surface, cut: false);
+        if (face is not null) Add(face, cut: true);
+        if (all.Count < 30) return null;
+        Smooth(all);
+        var mesh = MeshCut.FromTriangles(all);
+        mesh.SkeletallyAnimated = false;
+        return mesh;
+
+        void Add(OgreMesh source, bool cut)
+        {
+            var centre = source.Bounds is { } b ? (b.Min + b.Max) * .5f : Vector3.Zero;
+            foreach (var part in Model.Build(source, null).Parts)
+                foreach (uint index in part.Indices)
+                {
+                    var v = part.Vertices[index];
+                    // One even colour each for the outside and the cut: the folds of the real gyri give the detail.
+                    all.Add((cut ? Cap(v.Position, v.Normal, centre, false) : Surface(v.Position, v.Normal)) with { Uv = new(cut ? .76f : .26f, .5f) });
+                }
+        }
+    }
+
     /// <summary>A lethal torso cleave: organs fall out of the opening, each torn in two.</summary>
     internal static void Torso(object host, Vector3 at, Vector2 travel, uint colour, ulong seed) => installed?.Queue(host, new(at, travel, colour, seed, 0));
 
@@ -180,9 +303,12 @@ internal sealed class StockFlyingOrgans
         if (prepared.Organs.Count > 0)
             while (scene.Pending.TryDequeue(out var request))
                 if (now - request.Born <= 2) Begin(scene, request, prepared.Organs, now);
-        Advance(host, scene, now, Math.Min(MaximumSeconds, Meitou.Simulation.Bodies.BodySystem.CorpseTicksOf(shown.World) * shown.World.TickSeconds));
+        while (scene.Brains.TryDequeue(out var brain))
+            if (now - brain.Born <= 2) BeginBrain(render, scene, brain, now);
+        Advance(host, scene, now, Math.Min(MaximumSeconds, Meitou.Simulation.Bodies.BodySystem.CorpseTicksOf(shown.World) * shown.World.TickSeconds),
+            shown.ShownTick);
         foreach (var p in scene.Pieces)
-            drawn.Add(new DebrisPiece(p.Mesh, Size, p.Rotation, p.Position, Id: p.Resting ? 0 : p.Id));
+            drawn.Add(new DebrisPiece(p.Mesh, p.Scale, p.Rotation, p.Position, Id: p.Resting ? 0 : p.Id));
     }
 
     void Begin(Scene scene, Request request, List<(Organ Organ, Vector3[] Extents)> choices, double now)
@@ -223,41 +349,98 @@ internal sealed class StockFlyingOrgans
                 });
             }
         }
-        if (scene.Pieces.Count > PieceLimit) scene.Pieces.RemoveRange(0, scene.Pieces.Count - PieceLimit);
         if (trace) Console.WriteLine($"Brutality stock flying organs thrown={picked.Count} active={scene.Pieces.Count}");
     }
 
-    static void Advance(object host, Scene scene, double now, double lifetime)
+    /// <summary>
+    /// The pieces are rigid bodies in their own small physics scene over the walkable ground: they tumble, bounce a little, roll and
+    /// settle as they land, and fall asleep once still. The first landing leaves a spatter of blood.
+    /// </summary>
+    static void Advance(object host, Scene scene, double now, double lifetime, long tick)
     {
-        float dt = scene.ClockSet ? (float)Math.Clamp(now - scene.Clock, 0, .5) : 0;
+        const float step = 1f / 60, catchUp = 4 * step;
+        float elapsed = scene.ClockSet ? (float)Math.Clamp(now - scene.Clock, 0, catchUp) : 0;
         scene.Clock = now; scene.ClockSet = true;
-        scene.Pieces.RemoveAll(p => now - p.Born >= lifetime);
-        if (dt <= 0) return;
-        int steps = Math.Clamp((int)MathF.Ceiling(dt * 60), 1, 8);
-        float h = dt / steps;
-        foreach (var p in scene.Pieces)
-            for (int i = 0; i < steps && !p.Resting; i++)
+        for (int i = scene.Pieces.Count - 1; i >= 0; i--)
+            if (now - scene.Pieces[i].Born >= lifetime || scene.Pieces.Count > PieceLimit && i < scene.Pieces.Count - PieceLimit)
+                Remove(scene, i);
+        if (scene.Pieces.Count == 0) return;
+        var physics = scene.Physics ??= new RagdollPhysics();
+        foreach (var piece in scene.Pieces)
+            if (piece.Body is null) Spawn(physics, piece);
+        if (physics.Simulation.Bodies.ActiveSet.Count == 0) { scene.Due = 0; Read(scene, physics); return; }
+        scene.Due = Math.Min(scene.Due + elapsed, catchUp);
+        int tiles = 8;
+        foreach (var piece in scene.Pieces)
+        {
+            var body = physics.Simulation.Bodies.GetBodyReference(piece.Body!.Value);
+            if (body.Awake) physics.Cover(body.Pose.Position, 5, scene.Ground, tick, ref tiles);
+        }
+        while (scene.Due >= step)
+        {
+            foreach (var piece in scene.Pieces)
             {
-                p.Velocity.Y -= 98 * h; p.Position += p.Velocity * h;
-                float spin = p.Spin.Length();
-                if (spin > 0) p.Rotation = Quaternion.Normalize(Quaternion.CreateFromAxisAngle(p.Spin / spin, spin * h) * p.Rotation);
-                float thin = MathF.Min(p.Extent.X, MathF.Min(p.Extent.Y, p.Extent.Z));
-                if (p.Position.Y - thin > p.Floor) continue;
-                p.Position.Y = p.Floor + thin;
-
-                // An organ lands wetly: a spatter where it first hits, and almost no bounce.
-                if (p.Bounces++ == 0)
-                    MasterImpactFeed.SplashFlesh(host, p.Position, new(p.Velocity.X, p.Velocity.Z), p.Floor, p.Blood);
-                if (MathF.Abs(p.Velocity.Y) < 18 || p.Bounces > 2)
-                {
-                    p.Resting = true; p.Velocity = p.Spin = Vector3.Zero;
-                    var axis = p.Extent.X <= p.Extent.Y && p.Extent.X <= p.Extent.Z ? Vector3.UnitX : p.Extent.Y <= p.Extent.Z ? Vector3.UnitY : Vector3.UnitZ;
-                    var up = Vector3.Transform(axis, p.Rotation); if (up.Y < 0) up = -up;
-                    var tilt = Vector3.Cross(up, Vector3.UnitY); float sine = tilt.Length();
-                    if (sine >= 1e-5f) p.Rotation = Quaternion.Normalize(Quaternion.CreateFromAxisAngle(tilt / sine, MathF.Atan2(sine, up.Y)) * p.Rotation);
-                }
-                else { p.Velocity = new(p.Velocity.X * .3f, MathF.Abs(p.Velocity.Y) * .15f, p.Velocity.Z * .3f); p.Spin *= .3f; }
+                var body = physics.Simulation.Bodies.GetBodyReference(piece.Body!.Value);
+                piece.DownwardSpeed = body.Awake ? body.Velocity.Linear.Y : 0;
             }
+            physics.Step(step);
+            foreach (var piece in scene.Pieces)
+            {
+                var body = physics.Simulation.Bodies.GetBodyReference(piece.Body!.Value);
+                // A landing: the fall stopped short. Organs hit wetly: they keep little of the bounce.
+                if (piece.DownwardSpeed < -4 && body.Velocity.Linear.Y - piece.DownwardSpeed > 3)
+                {
+                    body.Velocity.Linear *= .45f;
+                    body.Velocity.Angular *= .6f;
+                    if (piece.Bounces++ == 0)
+                    {
+                        var at = body.Pose.Position;
+                        MasterImpactFeed.SplashFlesh(host, at, new(body.Velocity.Linear.X, body.Velocity.Linear.Z), piece.Floor, piece.Blood);
+                        if (installed?.trace == true && piece.Mesh.Contains("brain", StringComparison.Ordinal))
+                            Console.WriteLine($"Brutality stock brain landed at={at}");
+                    }
+                }
+            }
+            scene.Due -= step;
+        }
+        physics.Sweep(tick);
+        Read(scene, physics);
+    }
+
+    static void Spawn(RagdollPhysics physics, Piece piece)
+    {
+        var half = Vector3.Clamp(piece.Extent * .8f, new(.05f), new(3));
+        var box = new Box(half.X * 2, half.Y * 2, half.Z * 2);
+        piece.Shape = physics.Simulation.Shapes.Add(box);
+        var description = BodyDescription.CreateDynamic(new RigidPose(piece.Position, piece.Rotation),
+            new BodyVelocity(piece.Velocity, piece.Spin), box.ComputeInertia(.25f), new CollidableDescription(piece.Shape, 1.2f),
+            new BodyActivityDescription(.06f));
+        piece.Body = physics.AddBody(description, new BodyTag { Ragdoll = (int)(piece.Id & 0x3FFFFFFF), Index = 0, Joined = 0 });
+    }
+
+    static void Read(Scene scene, RagdollPhysics physics)
+    {
+        foreach (var piece in scene.Pieces)
+        {
+            var body = physics.Simulation.Bodies.GetBodyReference(piece.Body!.Value);
+            piece.Position = body.Pose.Position;
+            piece.Rotation = body.Pose.Orientation;
+            piece.Resting = !body.Awake;
+        }
+    }
+
+    static void Remove(Scene scene, int index)
+    {
+        var piece = scene.Pieces[index];
+        scene.Pieces.RemoveAt(index);
+        if (piece.Body is not { } handle || scene.Physics is not { } physics) return;
+        physics.Simulation.Bodies.Remove(handle);
+        physics.Simulation.Shapes.RemoveAndDispose(piece.Shape, physics.Pool);
+        if (scene.Pieces.Count == 0)
+        {
+            physics.Dispose();
+            scene.Physics = null;
+        }
     }
 
     void Prepare(DebrisRenderer renderer, Prepared prepared)
@@ -455,6 +638,32 @@ internal sealed class StockFlyingOrgans
     }
 
     // The tissue textures: the organ's outside in the left half (u 0-0.5), its cut flesh in the right (u 0.5-1).
+    /// <summary>
+    /// Faces every triangle the way its corners' normals point and gives the corners smooth normals across shared positions: the fitted
+    /// brain is a triangle soup whose windings and normals disagree, which the debris shader drew as a field of spikes.
+    /// </summary>
+    static void Smooth(List<Vertex> triangles, int keepFlat = int.MaxValue)
+    {
+        var sums = new Dictionary<(int, int, int), Vector3>();
+        static (int, int, int) Key(Vector3 p) => ((int)MathF.Round(p.X * 500), (int)MathF.Round(p.Y * 500), (int)MathF.Round(p.Z * 500));
+        for (int i = 0; i + 2 < triangles.Count; i += 3)
+        {
+            var (a, b, c) = (triangles[i], triangles[i + 1], triangles[i + 2]);
+            var face = Vector3.Cross(b.Position - a.Position, c.Position - a.Position);
+            if (Vector3.Dot(face, a.Normal + b.Normal + c.Normal) < 0)
+            {
+                (triangles[i + 1], triangles[i + 2]) = (c, b);
+                face = -face;
+            }
+            foreach (var corner in new[] { a.Position, b.Position, c.Position })
+                sums[Key(corner)] = sums.GetValueOrDefault(Key(corner)) + face;
+        }
+        // The cut face (from keepFlat on) keeps its flat normal; only the surface is smoothed.
+        for (int i = 0; i < Math.Min(triangles.Count, keepFlat); i++)
+            if (sums.TryGetValue(Key(triangles[i].Position), out var sum) && sum.LengthSquared() > 1e-12f)
+                triangles[i] = triangles[i] with { Normal = Vector3.Normalize(sum) };
+    }
+
     static Vertex Surface(Vector3 at, Vector3 normal) => new()
     {
         Position = at, Normal = normal, Colour = Vector4.One, Weights = new(1, 0, 0, 0),
@@ -478,6 +687,7 @@ internal sealed class StockFlyingOrgans
             Tissue.Heart => ((r: 70, g: 12, b: 14), (r: 96, g: 16, b: 18)),
             Tissue.Lung => ((r: 112, g: 44, b: 50), (r: 98, g: 24, b: 30)),
             Tissue.Liver => ((r: 52, g: 14, b: 12), (r: 72, g: 18, b: 16)),
+            Tissue.Brain => ((r: 200, g: 150, b: 140), (r: 255, g: 196, b: 182)),
             _ => ((r: 128, g: 72, b: 64), (r: 104, g: 34, b: 32)),
         };
         var pixels = new byte[width * height * 4];
@@ -497,7 +707,7 @@ internal sealed class StockFlyingOrgans
                 pixels[i] = (byte)Math.Clamp(r + grain * 2, 0, 255);
                 pixels[i + 1] = (byte)Math.Clamp(g + grain, 0, 255);
                 pixels[i + 2] = (byte)Math.Clamp(b + grain, 0, 255);
-                pixels[i + 3] = (byte)(cut ? 110 : 150 + grain * 3);
+                pixels[i + 3] = (byte)(tissue == Tissue.Brain ? 70 : cut ? 110 : 150 + grain * 3);
             }
         return pixels;
     }

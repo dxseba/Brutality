@@ -26,6 +26,8 @@ public sealed class BrutalityMod : IMod
 
         var effects = new MasterImpactFeed(context);
         StockRobotDebris.Install(context);
+        StockFlyingOrgans.Setting = () => settings.FlyingOrgans;
+        StockFlyingOrgans.Install(context);
         Physics.StockNativeRagdollContacts.Install(context);
         Physics.StockRagdollRoot.Install(context);
         _ = new MasterParticleHooks(context, effects.SceneForHost, allowFlatCombat: true);
@@ -96,6 +98,9 @@ public sealed class BrutalityMod : IMod
 
         [Setting("Wound bleeding", Hint = "New cuts and stabs bleed for a few seconds and leave blood run down the skin or clothes until they heal.")]
         public bool WoundBleeding { get; set; } = true;
+
+        [Setting("Flying organs", Hint = "A torso cleave throws organs out of the body, each torn in two, that land with a spatter of blood.")]
+        public bool FlyingOrgans { get; set; } = true;
 
         // The host applies saved stock values after these fallbacks, keyed by the stock manifest id.
         // Match its config path precedence and leave the old mod's settings file intact.

@@ -32,7 +32,7 @@ internal sealed partial class AdvancedFragmentScene : IDisposable
         public List<ConstraintHandle> Joints = [];
         public bool Soft = true, Frozen, Carried;
 #if BRUTALITY_STOCK_MASTER
-        internal bool[]? StockGripBodies;
+        internal bool[]? StockGripBodies, StockGripPinned;
         internal RigidTransform[]? StockGripTargets;
 #endif
         public float Age;

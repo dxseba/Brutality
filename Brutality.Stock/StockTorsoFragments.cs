@@ -643,13 +643,10 @@ internal sealed class StockTorsoFragments
                 away.Y = 0;
                 float side = Vector3.Dot(away, outside);
                 if (MathF.Abs(side) > .01f) outside *= MathF.CopySign(1, side);
-                var armAxis = direction / length;
-                var top = Vector3.UnitY - armAxis * armAxis.Y;
-                var edge = outside - armAxis * Vector3.Dot(outside, armAxis);
-                var radial = top + edge * outwardBias;
-                if (radial.LengthSquared() < .01f) radial = edge;
-                if (radial.LengthSquared() > .01f) armNormal = Vector3.Normalize(radial);
-                destination = (elbow + shoulder) * .5f + armNormal * Math.Clamp(length * .23f, .45f, 1.15f);
+                // The half lies across the top of the shoulder. The carry clip raises the upper arm over a whole body, nearly upright
+                // at times, so resting on the arm itself would hang the half beside it.
+                armNormal = Vector3.Normalize(Vector3.UnitY + outside * .25f);
+                destination = shoulder + armNormal * Math.Clamp(length * .2f, .4f, 1f);
             }
         }
         if (!float.IsFinite(destination.LengthSquared()) || !float.IsFinite(orientation.LengthSquared())) return;

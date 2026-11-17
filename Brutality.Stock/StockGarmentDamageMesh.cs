@@ -31,7 +31,7 @@ internal static class StockGarmentDamageMesh
         var groups = marks.Any(mark => BodyWoundGeometry.ExtraSite(mark.Entry.Mark) is not null) ? MeshCut.BoneGroups(rig) : null;
         var surface = ReadSurface(source, model, groups);
         var frames = new List<Frame>();
-        foreach (var mark in marks.Take(6))
+        foreach (var mark in marks.Take(12))
         {
             token.ThrowIfCancellationRequested();
             if (Place(surface, rig, mark) is { } frame) frames.Add(frame);

@@ -17,7 +17,7 @@ namespace Meitou.Brutality;
 /// <summary>Local, textured discoloration on the existing skin triangles.</summary>
 internal static class StockBruiseGeometry
 {
-    const int MaxMarks = 6;
+    const int MaxMarks = 10;
     const float Marker = -6191;
     const string GlossAnchor = "if (flag(f, 16384u) && flag(f, 1024u)) metal = cm.b;";
     const string OpacityScope = "bool cut = false;";
@@ -183,6 +183,31 @@ internal static class StockBruiseGeometry
 
         var palette = StockTissuePalette.For(look);
         var pigment = palette.Tint(palette.Hiver ? new(.13f, .17f, .15f, 1) : new(.21f, .087f, .17f, 1), .32f);
+        return Marks(body, rig, look, skeleton, wounds, palette, pigment, scars: false);
+    }
+
+    const int MaxScars = 16;
+
+    /// <summary>
+    /// Healed cuts left as scars (<see cref="WoundBody.AddScar"/>): a thin, pale, slightly glossy line along each old cut, and a small
+    /// round mark where a stab or a bolt went in, on the skin as the bruises are.
+    /// </summary>
+    internal static OgreMesh? BuildScars(OgreMesh body, SkeletonRig rig, CharacterAppearance look, BodyWoundState scars)
+    {
+        if (!enabled || !scars.HasAny || look.Race.GetBool("is robot") || body.SkeletonName is not { } skeleton) return null;
+        var marks = scars.Entries.Where(entry => entry.Region < 0 && entry.Mark.Shape.Kind is WoundKind.Slash or WoundKind.Thrust
+                && (!look.Headless || !WoundSegments.IsHead(entry.Mark.Segment)))
+            .OrderByDescending(entry => entry.Mark.Age).Take(MaxScars).ToArray();
+        if (marks.Length == 0) return null;
+        var palette = StockTissuePalette.For(look);
+        // Scar tissue is paler and pinker than the skin around it.
+        var pigment = palette.Tint(palette.Hiver ? new(.58f, .62f, .55f, 1) : new(.86f, .62f, .58f, 1), .5f);
+        return Marks(body, rig, look, skeleton, marks, palette, pigment, scars: true);
+    }
+
+    static OgreMesh? Marks(OgreMesh body, SkeletonRig rig, CharacterAppearance look, string skeleton, BodyWoundEntry[] wounds,
+        StockTissuePalette palette, Vector4 pigment, bool scars)
+    {
         var skin = SkinTriangles(body, rig, look);
         var result = new List<Vertex>();
         // The native body is single-sided and draws first. Blend the farthest bruise before the nearer one.
@@ -199,12 +224,23 @@ internal static class StockBruiseGeometry
             Vector3 along = Unit(bone - surface.Normal * Vector3.Dot(bone, surface.Normal),
                 Unit(Vector3.Cross(surface.Normal, Vector3.UnitX), Vector3.UnitY));
             Vector3 across = Vector3.Cross(along, surface.Normal);
-            var axis = Unit(along * wound.Shape.Sine + across * wound.Shape.Cosine, along);
+            float sine = wound.Shape.Sine, cosine = wound.Shape.Cosine;
+            // A scar lies on its cut's slant (older cuts, drawn before cuts slanted, get one here).
+            if (scars) (sine, cosine) = WoundPolicy.Slant(sine, cosine, wound.Born == 0 ? wound.Age : wound.Born);
+            var axis = Unit(along * sine + across * cosine, along);
             var perpendicular = Vector3.Cross(surface.Normal, axis);
             float size = (.33f + .39f * wound.Shape.Depth) * wound.Size * (palette.Hiver ? .73f : 1f);
             if (placement.Group == 7) size *= .76f;
             float width = size * (.68f + .28f * wound.Shape.Aspect);
             float strength = Math.Clamp(.16f + wound.Shape.Depth * .6f, 0, .76f);
+            if (scars)
+            {
+                // A cut heals to a long, narrow line; a stab to a small puckered spot.
+                bool line = wound.Shape.Kind == WoundKind.Slash;
+                size *= line ? 1.25f : .42f;
+                width = line ? size * .13f : size * .9f;
+                strength = .55f;
+            }
             float offset = .004f + (wounds.Length - i) * .0003f;
             float reach = size * 1.28f;
             float reachSquared = reach * reach;
@@ -252,6 +288,9 @@ internal static class StockBruiseGeometry
             float reach = WoundSegments.IsDistalHand(mark.Segment) ? 1.38f + .14f * mark.T : 1.08f + .18f * mark.T;
             return new($"Bip01 {hand} Forearm", $"Bip01 {hand} Hand", reach, mark.Side, hand == "L" ? 1 : 2);
         }
+        // The face sites (a scar on a cheek or the jaw) sit where the wound geometry put the cut.
+        if (mark.Segment is WoundSegments.Cheek or WoundSegments.Jaw && Rendering.BodyWoundGeometry.ExtraSite(mark) is { } face)
+            return new(face.From, face.To, face.Along, face.Side, face.Group);
         if (WoundSegments.IsToes(mark.Segment))
         {
             string foot = mark.Segment == WoundSegments.LeftToes ? "L" : "R";

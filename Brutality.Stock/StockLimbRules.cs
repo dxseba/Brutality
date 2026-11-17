@@ -22,6 +22,8 @@ internal static class StockLimbRules
     sealed class State
     {
         public readonly ConcurrentDictionary<CharacterId, Request[]> Cuts = new();
+        /// <summary>The limb slots (bit k for slot k) whose stumps have healed over (<see cref="UpdateHealed"/>).</summary>
+        public readonly ConcurrentDictionary<CharacterId, int> Healed = new();
         public bool Previewed;
 #if BRUTALITY_STOCK_SAVE_PROBE
         public long NextPreviewWave;
@@ -196,6 +198,42 @@ internal static class StockLimbRules
     }
 
     internal static bool HasCuts(World world) => worlds.TryGetValue(world, out var state) && !state.Cuts.IsEmpty;
+
+    /// <summary>
+    /// Marks the stumps that have healed over (tick thread): once a living character no longer bleeds and every part it still has is back
+    /// to full health, its stumps are closed with skin and a scar instead of their raw section, for good: later wounds elsewhere do not
+    /// open them again.
+    /// </summary>
+    internal static void UpdateHealed(World world, Func<bool> enabled)
+    {
+        if (!worlds.TryGetValue(world, out var state)) return;
+        foreach (var (owner, cuts) in state.Cuts)
+        {
+            // Healed stumps stay healed, as long as their limb is still a stump with its cut.
+            int stumps = 0;
+            foreach (var cut in cuts) stumps |= 1 << cut.Shape.LimbSlot;
+            int mask = state.Healed.TryGetValue(owner, out int before) ? before & stumps : 0;
+            if (enabled() && world.Characters.TryResolveNext(owner, out int slot)
+                && world.Characters.Cold(slot)?.Medical is { Dead: false, Bleeding: <= 0 } medical)
+            {
+                bool whole = true;
+                foreach (var part in medical.Parts)
+                {
+                    if (part.Template.LimbSlot is >= 0 and <= 3 and var limb && (medical.LimbBits >> limb * 2 & 3) != 0) continue;
+                    if (!float.IsFinite(part.Flesh) || !(part.MaxHp > 0) || part.Flesh < part.MaxHp - .01f) { whole = false; break; }
+                }
+                if (whole)
+                    foreach (var cut in cuts)
+                        if ((medical.LimbBits >> cut.Shape.LimbSlot * 2 & 3) == 1) mask |= 1 << cut.Shape.LimbSlot;
+            }
+            if (mask == 0) state.Healed.TryRemove(owner, out _);
+            else state.Healed[owner] = mask;
+        }
+    }
+
+    /// <summary>The healed stumps of <paramref name="owner"/> (bit k for limb slot k).</summary>
+    internal static int HealedStumps(World world, CharacterId owner) =>
+        worlds.TryGetValue(world, out var state) && state.Healed.TryGetValue(owner, out int mask) ? mask : 0;
 
     internal static Request[]? For(World world, CharacterId owner) =>
         worlds.TryGetValue(world, out var state) && state.Cuts.TryGetValue(owner, out var found) ? found : null;

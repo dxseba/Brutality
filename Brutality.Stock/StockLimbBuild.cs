@@ -24,7 +24,7 @@ internal static class StockLimbBuild
     }
 
     internal static Prepared? Build(CharacterRigs rigs, CharacterAppearance look, StockLimbRules.Request[] cuts,
-        HashSet<(int Slot, long Tick)> prior, CancellationToken cancellation)
+        HashSet<(int Slot, long Tick)> prior, CancellationToken cancellation, int healed = 0)
     {
         if (look.Animal is not null || cuts.Length == 0 || rigs.FindMesh(look.BodyMesh) is not { } path) return null;
         cancellation.ThrowIfCancellationRequested();
@@ -62,7 +62,8 @@ internal static class StockLimbBuild
             var skin = MeshCut.Clip(body, rig, rules, look.PoseWeights, shaved, flesh, buildCaps: robot);
             if (!skin.HasTriangles) return null;
             var contour = robot && skin.Wound is null ? SectionContour(skin.Skin, rig, look, section.Plane) : [];
-            if (!robot)
+            if (!robot && (healed >> section.Slot & 1) != 0 && CloseStump(remaining, section) is { } closed) remaining = closed;
+            else if (!robot)
             {
                 if (!AppendOrganic(retainedTissue, remaining.Body, section, 1, keptMap))
                     remaining = FallbackOrganic(remaining, section.Rule(1), keptMap);
@@ -111,6 +112,72 @@ internal static class StockLimbBuild
                 StockLimbSections.Append(detail, contour, rig, section.Cut.Shape, section.Plane, side, map[bone], palette);
             if (trace) Console.WriteLine($"Brutality stock limb section slot={section.Slot} side={side} triangles={(detail.Count - start) / 3}");
             return detail.Count != start;
+        }
+
+        // A healed stump: the skin drawn over the end in a low dome (the body's own skin, its texture carried in from the rim), with
+        // a pale scar along the seam where it closed.
+        Look? CloseStump(Look appearance, Section section)
+        {
+            var rule = section.Rule(1);
+            int bone = MeshCut.SectionBone(rig, rule);
+            if (bone < 0) return null;
+            var normal = Vector3.Normalize(new Vector3(section.Plane.X, section.Plane.Y, section.Plane.Z));
+            var outward = -normal;   // the kept side is +normal; the end faces away from it
+            var skinCap = new List<Vertex>();
+            var seam = new List<Vertex>();
+            var scarColour = new Vector4(palette.Fat.X * .9f + .25f, palette.Fat.Y * .7f + .2f, palette.Fat.Z * .7f + .2f, 1);
+            foreach (var ring in StockSectionContours.Read(appearance.Body, rig, look, rule))
+            {
+                var contour = ring.ToArray();
+                if (contour.Length < 3) continue;
+                var centre = contour.Aggregate(Vector3.Zero, (sum, point) => sum + point.Position) / contour.Length;
+                float radius = contour.Average(point => Vector3.Distance(point.Position, centre));
+                var top = centre + outward * radius * .45f;
+                var uv = contour.Aggregate(Vector2.Zero, (sum, point) => sum + point.Uv) / contour.Length;
+                var apex = contour[0] with { Position = top, Normal = outward, Uv = uv };
+                for (int i = 0; i < contour.Length; i++)
+                {
+                    var a = contour[i];
+                    var b = contour[(i + 1) % contour.Length];
+                    // A ring halfway up rounds the dome.
+                    var aMid = a with { Position = Vector3.Lerp(a.Position, top, .5f) + outward * radius * .12f,
+                        Normal = Vector3.Normalize(Vector3.Lerp(a.Normal, outward, .6f)), Uv = Vector2.Lerp(a.Uv, uv, .5f) };
+                    var bMid = b with { Position = Vector3.Lerp(b.Position, top, .5f) + outward * radius * .12f,
+                        Normal = Vector3.Normalize(Vector3.Lerp(b.Normal, outward, .6f)), Uv = Vector2.Lerp(b.Uv, uv, .5f) };
+                    Face(a, b, bMid); Face(a, bMid, aMid); Face(aMid, bMid, apex);
+                }
+                // The scar: a narrow strip across the dome along its long axis.
+                var axis = Vector3.Normalize(Vector3.Cross(outward, MathF.Abs(outward.Y) < .9f ? Vector3.UnitY : Vector3.UnitX));
+                var width = Vector3.Cross(outward, axis) * MathF.Max(.02f, radius * .07f);
+                const int steps = 8;
+                for (int k = 0; k < steps; k++)
+                {
+                    Vector3 At(int step)
+                    {
+                        float x = step / (float)steps * 2 - 1;
+                        return top + axis * x * radius * .92f - outward * radius * .45f * x * x + outward * .006f;
+                    }
+                    var p = At(k); var q = At(k + 1);
+                    var v0 = apex with { Position = p - width, Colour = scarColour }; var v1 = apex with { Position = p + width, Colour = scarColour };
+                    var v2 = apex with { Position = q + width, Colour = scarColour }; var v3 = apex with { Position = q - width, Colour = scarColour };
+                    seam.AddRange([v0, v1, v2, v0, v2, v3]);
+                }
+            }
+            if (skinCap.Count == 0) return null;
+            var cap = MeshCut.FromTriangles(skinCap, skeleton);
+            var skinMaterial = appearance.Body.SubMeshes.FirstOrDefault()?.MaterialName;
+            if (skinMaterial is not null) foreach (var sub in cap.SubMeshes) sub.MaterialName = skinMaterial;
+            appearance.Body.SubMeshes.AddRange(cap.SubMeshes);
+            if (trace) Console.WriteLine($"Brutality stock healed stump slot={section.Slot} triangles={skinCap.Count / 3}");
+            var map = Identity(rig);
+            return seam.Count > 0 ? AddTissue(appearance, MeshCut.FromTriangles(seam, skeleton), map, "fracture scar") : appearance;
+
+            void Face(in Vertex a, in Vertex b, in Vertex c)
+            {
+                // Wound to face outward.
+                bool flip = Vector3.Dot(Vector3.Cross(b.Position - a.Position, c.Position - a.Position), outward) < 0;
+                skinCap.Add(a); skinCap.Add(flip ? c : b); skinCap.Add(flip ? b : c);
+            }
         }
 
         Look FallbackOrganic(Look appearance, CutHalfspace rule, int[] map)

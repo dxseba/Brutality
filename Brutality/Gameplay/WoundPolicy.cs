@@ -168,4 +168,15 @@ public static class WoundPolicy
             _ => false,
         };
     }
+
+    /// <summary>The angle moved into 25..65 degrees within its quarter turn (a slant), chosen from <paramref name="seed"/> when it lay near an axis.</summary>
+    internal static (float Sine, float Cosine) Slant(float sine, float cosine, long seed)
+    {
+        float angle = MathF.Atan2(sine, cosine), quarter = MathF.PI / 2;
+        float turn = MathF.Floor(angle / quarter) * quarter, within = angle - turn;
+        float low = 25 * MathF.PI / 180, high = 65 * MathF.PI / 180;
+        if (within >= low && within <= high) return (sine, cosine);
+        within = low + (high - low) * ((seed * 2654435761L & 0xFFFF) / 65535f);
+        return (MathF.Sin(turn + within), MathF.Cos(turn + within));
+    }
 }

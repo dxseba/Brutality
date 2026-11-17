@@ -31,7 +31,8 @@ internal sealed class StockWoundPresentation
     readonly bool trace = Environment.GetEnvironmentVariable("MEITOU_BRUTALITY_TRACE_HITS") == "1";
 
     const long FallingHeadKey = 1L << 54;
-    sealed record VisualStamp(ulong Body, ulong Bruises, SevereHeadWoundState Head, ChestHoleState? Hole, HeadCutState? Attached, int Fingers = 0, int Toes = 0);
+    sealed record VisualStamp(ulong Body, ulong Bruises, SevereHeadWoundState Head, ChestHoleState? Hole, HeadCutState? Attached, int Fingers = 0, int Toes = 0,
+        ulong Scars = 0);
     readonly record struct Key(CharacterAppearance Original, VisualStamp Stamp, ulong Garments, bool Bleeding = false);
 
     /// <summary>The mod setting for wound bleeding (on when unset); its blood runs are built into the wound mesh.</summary>
@@ -301,7 +302,7 @@ internal sealed class StockWoundPresentation
         key = default;
         if (item.Hidden || item.FreezeFrom is not null || !display.ByKey.TryGetValue(item.Key, out actor)) return false;
         var stamp = stamps.GetValue(actor.Wound, static value => new(value.Body.StateKey(), value.Bruises?.StateKey() ?? 0,
-            value.Head with { HeavyHits = 0 }, value.Hole, value.AttachedHead, value.CutFingers, value.CutToes));
+            value.Head with { HeavyHits = 0 }, value.Hole, value.AttachedHead, value.CutFingers, value.CutToes, value.Scars?.StateKey() ?? 0));
         if (stamp.Attached is not null && !item.Appearance.Headless) return false;
         // Build major cuts on the limb pass's skin so the existing stump remains attached.
         if (StockHeadMeshes.IsGeneratedBody(item.Appearance)

@@ -40,15 +40,26 @@ public sealed partial class WoundBody
     public int BellyHits { get => bellyHits; set { if (bellyHits != value) snapshot = null; bellyHits = value; } }
 
     /// <summary>Closes every wound by <paramref name="dose"/>, shallower as it heals; a closed one goes. True while any is left.</summary>
-    public bool Heal(float dose)
+    public bool Heal(float dose) => Heal(dose, null);
+
+    /// <summary>A wound's dose never goes under this while it is open: it shallows with time, but only healing the part closes it.</summary>
+    public const float OpenFloor = .06f;
+
+    /// <summary>
+    /// As <see cref="Heal(float)"/>, adding each wound that closes to <paramref name="closed"/>. With <paramref name="keepOpen"/> a wound
+    /// only grows shallower, down to <see cref="OpenFloor"/>, and stays until its body part heals (<see cref="ClearHealed(Func{int, bool})"/>):
+    /// the time alone used to close every wound, the small ones within minutes, while the limb was still hurt.
+    /// </summary>
+    internal bool Heal(float dose, List<BodyWoundEntry>? closed, bool keepOpen = false)
     {
         snapshot = null;
         bool left = false;
-        foreach (var wounds in new[] { torso, limbs })
+        foreach (var (wounds, torsoSlots) in new[] { (torso, true), (limbs, false) })
             for (int i = 0; i < wounds.Length; i++)
                 if (wounds[i] is { } w)
                 {
-                    float rest = w.Dose - dose;
+                    float rest = keepOpen ? MathF.Max(MathF.Min(w.Dose, OpenFloor), w.Dose - dose) : w.Dose - dose;
+                    if (rest <= 0) closed?.Add(new(torsoSlots ? i : -1, w));
                     wounds[i] = rest <= 0 ? null : w with { Dose = rest, Shape = w.Shape with { Depth = Math.Clamp(rest / 1.2f, 0, 1) } };
                     left |= rest > 0;
                 }
@@ -56,17 +67,52 @@ public sealed partial class WoundBody
     }
 
     /// <summary>Removes every wound on a segment whose body part has fully healed; torso regions follow segment 9. True when any went.</summary>
-    public bool ClearHealed(Func<int, bool> healed)
+    public bool ClearHealed(Func<int, bool> healed) => ClearHealed(healed, null);
+
+    /// <summary>As <see cref="ClearHealed(Func{int, bool})"/>, adding each wound that goes to <paramref name="closed"/>.</summary>
+    internal bool ClearHealed(Func<int, bool> healed, List<BodyWoundEntry>? closed)
     {
         bool removed = false;
         if (healed(9))
             for (int i = 0; i < torso.Length; i++)
-                if (torso[i] is not null) { torso[i] = null; removed = true; }
+                if (torso[i] is { } w) { closed?.Add(new(i, w)); torso[i] = null; removed = true; }
         for (int i = 0; i < limbs.Length; i++)
-            if (limbs[i] is { } w && healed(w.Segment)) { limbs[i] = null; removed = true; }
+            if (limbs[i] is { } w && healed(w.Segment)) { closed?.Add(new(-1, w)); limbs[i] = null; removed = true; }
         if (!removed) return false;
         snapshot = null;
         if (bellyHits > 0 && Array.TrueForAll(torso, w => w is null) && !Array.Exists(limbs, w => w is { Segment: 9 })) bellyHits = 0;
+        return true;
+    }
+
+    /// <summary>Most scars a body keeps; the oldest gives way to a new one.</summary>
+    public const int ScarLimit = 32;
+
+    /// <summary>
+    /// Keeps a healed cut or stab as a scar where it was: the same site, line and size, settled (it no longer heals or deepens). A torso
+    /// region's wound takes the torso's own site. Crush marks leave none. True when a scar was added.
+    /// </summary>
+    internal bool AddScar(in BodyWoundEntry healed)
+    {
+        var w = healed.Mark;
+        if (w.Shape.Kind is not (WoundKind.Slash or WoundKind.Thrust)) return false;
+        int segment = healed.Region >= 0 ? 9 : w.Segment;
+        float t = healed.Region switch { 0 => .7f, 1 => .35f, 2 => .5f, _ => w.T };
+        var side = healed.Region switch { 2 => -Vector3.UnitZ, >= 0 => Vector3.UnitZ, _ => w.Side };
+        if (!WoundSegments.IsValid(segment) || !float.IsFinite(t)) return false;
+        for (int i = 0; i < limbs.Length; i++)
+            if (limbs[i] is { } scar && scar.Segment == segment && MathF.Abs(scar.T - t) < .03f && Vector3.Dot(scar.Side, side) > .98f) return false;
+        int used = 0, oldest = -1, free = -1;
+        for (int i = 0; i < limbs.Length; i++)
+        {
+            if (limbs[i] is not { } scar) { if (free < 0) free = i; continue; }
+            used++;
+            if (oldest < 0 || scar.Age < limbs[oldest]!.Value.Age) oldest = i;
+        }
+        int target = used >= ScarLimit || free < 0 ? oldest : free;
+        if (target < 0) return false;
+        snapshot = null;
+        limbs[target] = w with { Segment = segment, T = t, Side = side, Dose = 1, Age = ++clock,
+            Shape = w.Shape with { Depth = Math.Clamp(w.Shape.Depth, .25f, 1) } };
         return true;
     }
 
@@ -115,6 +161,12 @@ public sealed partial class WoundBody
         {
             float c = MathF.Cos(tilt), s = MathF.Sin(tilt);
             shape = shape with { Cosine = shape.Cosine * c - shape.Sine * s, Sine = shape.Cosine * s + shape.Sine * c };
+            // A cut lies at a slant, never straight along or across the limb; its scar keeps the same line.
+            if (shape.Kind == WoundKind.Slash)
+            {
+                var (sine, cosine) = WoundPolicy.Slant(shape.Sine, shape.Cosine, Now * 31 + segment * 7 + (long)(t * 1000));
+                shape = shape with { Sine = sine, Cosine = cosine };
+            }
         }
         snapshot = null;
         limbs[target] = new Wound(segment, old?.T ?? Math.Clamp(t, 0.25f, 0.75f), old?.Side ?? side, shape, r.Dose, r.Hits, ++clock, MathF.Max(old?.Size ?? 0, input.Size), old?.Born ?? Now);

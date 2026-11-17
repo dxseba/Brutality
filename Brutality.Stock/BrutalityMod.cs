@@ -45,6 +45,7 @@ public sealed class BrutalityMod : IMod
         StockGarmentDamage.Install(context);
         StockTargetHooks.Install(context);
         StockWoundPresentation.BleedingSetting = () => settings.WoundBleeding;
+        StockWoundRules.ScarSetting = () => settings.Scars;
         StockWoundRules.Install(context, () => settings.ChestHoleRule, () => settings.CutDigits);
         if (StockDetachedPools.Install(context))
         {
@@ -102,6 +103,9 @@ public sealed class BrutalityMod : IMod
 
         [Setting("Wound bleeding", Hint = "New cuts and stabs bleed for a few seconds and leave blood run down the skin or clothes until they heal.")]
         public bool WoundBleeding { get; set; } = true;
+
+        [Setting("Scars", Hint = "Healed cuts and stabs leave a pale scar where they were. Off: no new scars; those already made stay.")]
+        public bool Scars { get; set; } = true;
 
         [Setting("Flying organs", Hint = "A torso cleave throws organs out of the body, each torn in two, that land with a spatter of blood.")]
         public bool FlyingOrgans { get; set; } = true;

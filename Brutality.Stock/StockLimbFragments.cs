@@ -39,7 +39,7 @@ internal sealed class StockLimbFragments
         public readonly IRagdollEnvironment Ground = new WalkabilityEnvironment(world.Walkability);
         public readonly AdvancedFragmentScene Physics = new();
         public readonly Dictionary<CharacterId, Retained> Owners = [];
-        public readonly Dictionary<CharacterId, (CharacterAppearance Appearance, StockLimbRules.Request[] Cuts)> Attempted = [];
+        public readonly Dictionary<CharacterId, (CharacterAppearance Appearance, StockLimbRules.Request[] Cuts, int Healed)> Attempted = [];
         public readonly Dictionary<CharacterId, HashSet<(int Slot, long Tick)>> Spawned = [];
         public readonly List<Detached> Detached = [];
         public readonly HashSet<int> ShownItems = [];
@@ -232,8 +232,9 @@ internal sealed class StockLimbFragments
             bool detachedOnly = StockTorsoRules.TryGet(shown.World, actor.Id, shown.ShownTick, out _);
             var cuts = requests.Where(cut => cut.Tick < shown.ShownTick && HasStump(actor, cut.Shape.LimbSlot)
                 && (!detachedOnly || cut.Restoring && StockLimbSave.For(shown.World, cut) is not null)).ToArray();
+            int healed = StockLimbRules.HealedStumps(shown.World, actor.Id);
             if (cuts.Length == 0 || display.Attempted.TryGetValue(actor.Id, out var attempted)
-                && ReferenceEquals(attempted.Appearance, original) && cuts.SequenceEqual(attempted.Cuts)) continue;
+                && ReferenceEquals(attempted.Appearance, original) && cuts.SequenceEqual(attempted.Cuts) && attempted.Healed == healed) continue;
             if (drawKey.Invoke(host, [actor.Id]) is not long key || !list.Items.Exists(item => item.Key == key && !item.Hidden)
                 || lastDrawn.Invoke(display.Renderer, [key, "Bip01 Pelvis"]) is not ValueTuple<Matrix4x4, CharacterAppearance, Vector3> last
                 || drawn[key] is not { } source || bones.GetValue(source) is not Matrix4x4[] { Length: > 0 } palette) continue;
@@ -251,7 +252,7 @@ internal sealed class StockLimbFragments
                 if (trace) Console.WriteLine($"Brutality stock limb returned oldest stump to native look owner={oldest.Key}");
             }
             if (!StockHeadMeshes.CanCreate && !fresh) continue;
-            display.Attempted[actor.Id] = (original, cuts);
+            display.Attempted[actor.Id] = (original, cuts, healed);
             var old = display.Spawned.TryGetValue(actor.Id, out var existing) ? new HashSet<(int Slot, long Tick)>(existing) : [];
             // An old cut can rebuild the stump. Only a positively identified saved ground item can replace its old native limb.
             foreach (var cut in cuts)
@@ -259,7 +260,7 @@ internal sealed class StockLimbFragments
                     old.Add((cut.Shape.LimbSlot, cut.Tick));
             var cancellation = new CancellationTokenSource();
             var token = cancellation.Token;
-            var work = Task.Run(() => StockLimbBuild.Build(setup, original, cuts, old, token), token);
+            var work = Task.Run(() => StockLimbBuild.Build(setup, original, cuts, old, token, healed), token);
             display.Pending = new(actor.Id, key, original, cuts, last.Item1, palette.ToArray(), work, cancellation, detachedOnly);
             return;
         }

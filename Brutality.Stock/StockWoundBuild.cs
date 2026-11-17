@@ -9,6 +9,11 @@ namespace Meitou.Brutality;
 internal static class StockWoundBuild
 {
     static readonly bool trace = Environment.GetEnvironmentVariable("MEITOU_BRUTALITY_TRACE_HITS") == "1";
+    /// <summary>
+    /// The open cuts and stabs drawn on one body, newest first (6 before, which hid the older wounds of a long fight or a volley of
+    /// bolts long before they healed).
+    /// </summary>
+    const int DrawnCuts = 16;
     internal sealed record WoundSpill(SkeletonRig Rig, Vertex[] Anchor);
     internal readonly record struct HeadBounds(int Bone, Vector3 Centre, Vector3 HalfExtent);
     internal sealed record Geometry(OgreMesh? Body, IReadOnlyList<(OgreMesh Mesh, string Label)> Tissue,
@@ -51,7 +56,7 @@ internal static class StockWoundBuild
         bool headRetained = !look.Headless && view.AttachedHead is null;
         var recent = new BodyWoundState(view.Body.Entries.Where(entry => entry.Mark.Shape.Kind is WoundKind.Slash or WoundKind.Thrust
                 && (headRetained || !WoundSegments.IsHead(entry.Mark.Segment)))
-            .OrderByDescending(entry => entry.Mark.Age).Take(6).ToArray(), view.Body.BellyHits);
+            .OrderByDescending(entry => entry.Mark.Age).Take(DrawnCuts).ToArray(), view.Body.BellyHits);
         var ordinary = BodyWoundGeometry.Build(body, rig, look, recent);
         WoundSpill? spill = null;
         if (view.Body.BellyHits >= 10 && look.Race.Name is ("Greenlander" or "Scorchlander")
@@ -110,6 +115,8 @@ internal static class StockWoundBuild
         bool bleeding = StockWoundPresentation.Bleeding && ordinary.Bleeds.Count > 0;
         var runs = new List<Vertex>();
         if (bleeding) StockBloodTrails.Add(runs, skin ?? body, rig, look, ordinary.Bleeds);
+        if (view.Scars is { HasAny: true } scars && StockBruiseGeometry.BuildScars(skin ?? body, rig, look, scars) is { } scar)
+            tissue.Add((scar, "skin bruise"));
         if (view.Bruises is { HasAny: true } bruises && StockBruiseGeometry.Build(skin ?? body, rig, look, bruises) is { } bruise)
         {
             tissue.Add((bruise, "skin bruise"));

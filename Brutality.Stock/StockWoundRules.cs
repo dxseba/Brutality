@@ -21,6 +21,9 @@ internal sealed class StockWoundRules(Func<ChestHoleRule> punchSettings, Func<bo
     {
         [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
         public BodyWoundState? Bruises { get; init; }
+        /// <summary>Healed cuts and stabs left as scars (<see cref="WoundBody.AddScar"/>).</summary>
+        [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+        public BodyWoundState? Scars { get; init; }
         /// <summary>Broken fingers, bruised until the arm heals: bits 0-4 the left hand's, 5-9 the right's (<see cref="StockBrokenFingers"/>).</summary>
         [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
         public int BrokenFingers { get; init; }
@@ -35,7 +38,7 @@ internal sealed class StockWoundRules(Func<ChestHoleRule> punchSettings, Func<bo
         [System.Text.Json.Serialization.JsonIgnore]
         public long? PunchTick { get; init; }
         [System.Text.Json.Serialization.JsonIgnore]
-        internal bool HasVisual => Body.HasAny || Bruises?.HasAny == true || BrokenFingers != 0 || CutFingers != 0 || BrokenToes != 0 || CutToes != 0 || Head.Kind != SevereHeadWoundKind.None
+        internal bool HasVisual => Body.HasAny || Bruises?.HasAny == true || Scars?.HasAny == true || BrokenFingers != 0 || CutFingers != 0 || BrokenToes != 0 || CutToes != 0 || Head.Kind != SevereHeadWoundKind.None
             || Hole is not null || AttachedHead is not null;
     }
     internal static readonly View EmptyView = new(BodyWoundState.Empty, new(0));
@@ -47,17 +50,20 @@ internal sealed class StockWoundRules(Func<ChestHoleRule> punchSettings, Func<bo
         public Hand? Owner;
         public WoundBody Body = new();
         public WoundBody Bruises = new();
+        public WoundBody Scars = new();
         public SevereHeadWoundState Head = new(0);
         public ChestHoleState? Hole;
         public HeadCutState? AttachedHead;
         public long? PunchTick;
         public int BrokenFingers, CutFingers, BrokenToes, CutToes;
         public View Snapshot() => new(Body.Snapshot(), Head, Hole, AttachedHead)
-            { PunchTick = PunchTick, Bruises = Bruises.Snapshot() is { HasAny: true } bruises ? bruises : null, BrokenFingers = BrokenFingers, CutFingers = CutFingers, BrokenToes = BrokenToes, CutToes = CutToes };
+            { PunchTick = PunchTick, Bruises = Bruises.Snapshot() is { HasAny: true } bruises ? bruises : null,
+              Scars = Scars.Snapshot() is { HasAny: true } scars ? scars : null, BrokenFingers = BrokenFingers, CutFingers = CutFingers, BrokenToes = BrokenToes, CutToes = CutToes };
         public void Restore(View view)
         {
             Body = WoundBody.From(view.Body);
             Bruises = WoundBody.From(view.Bruises);
+            Scars = WoundBody.From(view.Scars);
             CutFingers = view.CutFingers & StockBrokenFingers.AllMask;
             BrokenFingers = view.BrokenFingers & StockBrokenFingers.AllMask & ~CutFingers;
             CutToes = view.CutToes & StockBrokenFingers.AllMask;
@@ -425,7 +431,10 @@ internal sealed class StockWoundRules(Func<ChestHoleRule> punchSettings, Func<bo
             {
                 if (actor.Body.Snapshot() is { HasAny: true })
                 {
-                    if (!actor.Body.Heal(.01f)) actor.Body = new();
+                    closed.Clear();
+                    // Open wounds shallow with time but stay until the part heals (ClearHealedWounds), then leave a scar.
+                    if (!actor.Body.Heal(.01f, closed, keepOpen: true)) actor.Body = new();
+                    Scar(actor, closed);
                     changed = true;
                 }
                 if (actor.Bruises.Snapshot() is { HasAny: true })
@@ -439,6 +448,7 @@ internal sealed class StockWoundRules(Func<ChestHoleRule> punchSettings, Func<bo
         {
             lastHealedCheck = world.Tick / HealedCheckTicks;
             ClearHealedWounds(world);
+            StockLimbRules.UpdateHealed(world, ScarSetting);
         }
         if (!changed) return;
         var views = active.ToDictionary(pair => pair.Key, pair => pair.Value.Snapshot());
@@ -452,6 +462,17 @@ internal sealed class StockWoundRules(Func<ChestHoleRule> punchSettings, Func<bo
     }
 
     const int HealedCheckTicks = 60;
+    readonly List<BodyWoundEntry> closed = [];
+
+    /// <summary>The "Scars" setting: healed cuts and stabs leave a scar.</summary>
+    internal static Func<bool> ScarSetting = () => true;
+
+    void Scar(Actor actor, List<BodyWoundEntry> healed)
+    {
+        if (healed.Count == 0 || !ScarSetting()) return;
+        foreach (var entry in healed)
+            changed |= actor.Scars.AddScar(entry);
+    }
 
     /// <summary>Removes cut and bruise marks from body parts a living character has healed back to full health.</summary>
     void ClearHealedWounds(World world)
@@ -482,8 +503,10 @@ internal sealed class StockWoundRules(Func<ChestHoleRule> punchSettings, Func<bo
                 8 or WoundSegments.Cheek or WoundSegments.Jaw => Full(part => part.Type == BodyPartType.Head),
                 _ => false,
             };
-            if (actor.Body.ClearHealed(Healed))
+            closed.Clear();
+            if (actor.Body.ClearHealed(Healed, closed))
             {
+                Scar(actor, closed);
                 if (!actor.Body.Snapshot().HasAny) actor.Body = new();
                 changed = true;
             }

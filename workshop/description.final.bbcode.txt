@@ -20,5 +20,8 @@
 [h2]Installation[/h2]
 Subscribe, enable [b]Brutality.mod[/b] in MeitouClient and trust its code. Turn on [b]Decapitation[/b] and [b]Advanced Ragdolls[/b] in Meitou's options for the full effect.
 
+[h2]Support[/h2]
+MeitouClient modding Discord: [url=https://discord.gg/uz6HxCxSWx]discord.gg/uz6HxCxSWx[/url]
+
 [h2]Credits[/h2]
 Code GPL-3.0-or-later (source.zip ships with the mod). Anatomy meshes adapted from Écorché (Charleeh), BodyParts3D (© Database Center for Life Science), Z-Anatomy (Gauthier Kervyn) and Brain for Blender (Anderson M. Winkler), CC BY-SA 4.0, full attribution in [i]assets/anatomy[/i]. Robot effects by wreaderror and Kenney, CC0.

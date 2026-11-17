@@ -1,75 +1,27 @@
 [h1]BRUTALITY - gore and dismemberment for MeitouClient[/h1]
 
-[b]Requires MeitouClient[/b], the open-source Kenshi engine. This is a Meitou code mod (a DLL), so the original Kenshi executable will not load it.
-Built for MeitouClient 0.20.
-[b]Mature content:[/b] graphic violence, dismemberment and gore.
+[b]Requires [url=https://github.com/VlcekM/MeitouClient]MeitouClient[/url][/b], the open-source Kenshi engine (0.20). This is a code mod: the original Kenshi executable will not load it.
+[b]Mature content:[/b] graphic violence and gore.
 
-[hr][/hr]
-
-Brutality is a skill your characters earn in battle. The better they get, the more brutal their finishing blows become: heads and limbs cut clean off, torsos cleaved in two, punches that go right through the body and heads that burst. Everything is physical. Fragments are ragdolls that tumble, land and stay in the world, and you can carry them, loot them and keep them in your save.
-
-[b]Want all the gore right away?[/b] Turn on [b]Gore without progression[/b] in [i]Settings > Mod settings > Brutality[/i]. Every fighter then has all the gore from the start, as at Brutality 100: no grinding needed.
-
-[h2]How it works[/h2]
-[list]
-[*][b]A new skill.[/b] Brutality appears in the Combat column of the skills window. It trains on melee hits against enemies who can fight back. Stronger opponents teach more. Helpless targets and overkill damage teach nothing.
-[*][b]Unlocks as you level:[/b]
-[list]
-[*][b]20[/b] - scalp wounds
-[*][b]40[/b] - major head wounds (broken skull, lost jaw) and decapitation
-[*][b]60[/b] - torso cleaves, starting at a 10% chance and rising to 95% at level 100
-[*][b]80[/b] - head bursts from unarmed blows (10% rising to 60% at level 100) and rare paired arm or leg loss
-[/list]
-[*]An in-game [b]Brutality panel[/b] shows your progress, what is unlocked and your current cleave chance.
-[/list]
+[b]Want all the gore right away?[/b] Turn on [b]Gore without progression[/b] in [i]Settings > Mod settings > Brutality[/i]. Otherwise gore unlocks as your fighters level the new [b]Brutality[/b] combat skill.
 
 [h2]Features[/h2]
 [list]
-[*][b]Directional cuts[/b] of heads and limbs that follow the direction of the swing, rare paired arm or leg loss, and head fragments with brains.
-[*][b]Severed fingers and toes:[/b] heavy cuts to the arms and legs can take fingers and toes off, leaving a stump. Blunt hits bruise them instead. A full heal restores them.
-[*][b]Bleeding wounds:[/b] fresh wounds bleed, and the blood runs down the skin and clothes and stays there.
-[*][b]Torso cleaves:[/b] a lethal blade slash to the chest or stomach (at least 70 cut damage and 75% of the part's health) splits the body into articulated halves, with ribs, organs and attached intestines.
-[*][b]Flying organs:[/b] a torso cleave throws real organs out of the body, from the heart and lungs to the liver and bowels. Each tears in two, and they tumble, roll and land with a spatter of blood.
-[*][b]Falling brains:[/b] when a head is split, the brain sometimes slips out of the skull and falls to the ground, leaving the bone inside the skull bare.
-[*][b]Bolt and arrow wounds:[/b] crossbow bolts leave a puncture where they went in, and a hard shot through a limb or the head leaves an exit wound too. The clothes over the hole tear, and the wound bleeds.
-[*][b]Martial arts punch-through:[/b] a crushing unarmed blow to the chest or stomach leaves a hole straight through the body, with visible ribs and organs. You can see the background through it.
-[*][b]Head bursts:[/b] an unarmed blow that destroys an organic head scatters skull fragments, brain and blood.
-[*][b]Race-coloured blood:[/b] drops, streams and splatter in each race's own blood colour.
-[*][b]Bloody weapons[/b] that keep their stain when dropped and picked up again.
-[*][b]Robots and skeletons[/b] break mechanically, with sparks, electrical discharge, smoke, cables and scrap instead of flesh. Punching through a robot leaves a metal opening.
-[*][b]Carry and loot[/b] each torso half separately. A carried half is held at its middle over the shoulder, and its head, arms and legs hang as a ragdoll and swing as you walk. Equipment is cut and shared between the halves.
-[*][b]Cut armour and clothing[/b] that tears where the body is cut.
-[*][b]Targeted attacks:[/b] pick the body part to strike on a downed enemy, and your character walks up and aims for it.
-[*][b]Saves:[/b] torso halves, detached heads and severed limbs are saved with their wounds and poses. Progression and wounds carry over from earlier Brutality versions.
-[*][b]Healing and scars:[/b] open cuts stay on the body until the part heals back to full health. Then bruises fade, and healed cuts and stabs leave pale scars that keep the line of the cut. A healed amputation stump closes over with skin and a scar seam.
-[*][b]Anatomy:[/b] cut sections show layered skin, muscle, bone and organs, built from real open anatomy atlases.
+[*]Decapitation and limb cuts that follow the swing, severed fingers and toes
+[*]Torsos cleaved in two, with ribs, intestines and organs flying out
+[*]Split heads, falling brains, head bursts and punch-through holes from unarmed blows
+[*]Bolt and arrow wounds with entry and exit holes
+[*]Bleeding wounds, torn clothing, bloody weapons and race-coloured blood
+[*]Scars on healed cuts and closed stumps on healed amputations
+[*]Ragdoll body parts you can carry, loot and keep in your save
+[*]Robots break with sparks, cables and scrap instead of flesh
 [/list]
 
 [h2]Installation[/h2]
-[olist]
-[*]Install and run Kenshi through [b]MeitouClient[/b].
-[*]Subscribe, enable [b]Brutality.mod[/b] in the mod list and trust its code when Meitou asks.
-[*]Turn on [b]Decapitation[/b] and [b]Advanced Ragdolls[/b] in Meitou's options for the full effects.
-[/olist]
+Subscribe, enable [b]Brutality.mod[/b] in MeitouClient and trust its code. Turn on [b]Decapitation[/b] and [b]Advanced Ragdolls[/b] in Meitou's options for the full effect.
 
-[h2]Settings[/h2]
-[list]
-[*][b]Settings > Mod settings > Brutality:[/b] switch gore on or off (restart required), and [b]Gore without progression[/b] to unlock every gore tier at once and tune the punch-through: on/off, killing blows only, the damage threshold (default 50% of the part's health) and the hole size. Separate switches for severed fingers and toes, wound bleeding, scars and flying organs.
-[*][b]Brutality panel in game:[/b] show or hide the skill HUD and the body-part labels (Alt).
-[/list]
+[h2]Support[/h2]
+MeitouClient modding Discord: [url=https://discord.gg/uz6HxCxSWx]discord.gg/uz6HxCxSWx[/url]
 
-[h2]Notes[/h2]
-[list]
-[*]Keep only [b]one Brutality build[/b] active at a time.
-[*]Gore geometry is prepared in the background, so a cut can take a few frames to appear in large fights. If a cut cannot be built, the normal body is shown. When many bodies are wounded, the oldest corpses lose their wounds first so new ones keep showing.
-[*]Dead Cannibals and Fishmen lie on the ground instead of floating.
-[*]Short-lived effects (flying blood, sparks, head-burst debris) are not restored after loading. Bodies, halves, heads, limbs and intestines are.
-[*]Body fragments collide with the ground and push nearby ragdolls, but they run in their own physics scene.
-[/list]
-
-[h2]Credits and licences[/h2]
-[list]
-[*][b]Code:[/b] GPL-3.0-or-later, like MeitouClient. The complete source ships with the mod as [b]source.zip[/b] in its folder; build it against a MeitouClient checkout as its README describes. MeitouClient: [url=https://github.com/VlcekM/MeitouClient]github.com/VlcekM/MeitouClient[/url].
-[*][b]Anatomy meshes:[/b] adapted from Écorché (Charleeh), BodyParts3D (© Database Center for Life Science), Z-Anatomy (Gauthier Kervyn) and Brain for Blender (Anderson M. Winkler), under CC BY-SA 4.0. Full attribution ships in [i]assets/anatomy[/i].
-[*][b]Robot effects:[/b] lightning by wreaderror and particle streak by Kenney, CC0.
-[/list]
+[h2]Credits[/h2]
+Code GPL-3.0-or-later (source.zip ships with the mod). Anatomy meshes adapted from Écorché (Charleeh), BodyParts3D (© Database Center for Life Science), Z-Anatomy (Gauthier Kervyn) and Brain for Blender (Anderson M. Winkler), CC BY-SA 4.0, full attribution in [i]assets/anatomy[/i]. Robot effects by wreaderror and Kenney, CC0.

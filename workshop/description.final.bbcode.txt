@@ -41,7 +41,7 @@ Brutality is a skill your characters earn in battle. The better they get, the mo
 [*][b]Cut armour and clothing[/b] that tears where the body is cut.
 [*][b]Targeted attacks:[/b] pick the body part to strike on a downed enemy, and your character walks up and aims for it.
 [*][b]Saves:[/b] torso halves, detached heads and severed limbs are saved with their wounds and poses. Progression and wounds carry over from earlier Brutality versions.
-[*][b]Healing:[/b] cuts and bruises on a living character fade once the body part heals back to full health.
+[*][b]Healing and scars:[/b] open cuts stay on the body until the part heals back to full health. Then bruises fade, and healed cuts and stabs leave pale scars that keep the line of the cut. A healed amputation stump closes over with skin and a scar seam.
 [*][b]Anatomy:[/b] cut sections show layered skin, muscle, bone and organs, built from real open anatomy atlases.
 [/list]
 
@@ -54,7 +54,7 @@ Brutality is a skill your characters earn in battle. The better they get, the mo
 
 [h2]Settings[/h2]
 [list]
-[*][b]Settings > Mod settings > Brutality:[/b] switch gore on or off (restart required), and [b]Gore without progression[/b] to unlock every gore tier at once and tune the punch-through: on/off, killing blows only, the damage threshold (default 50% of the part's health) and the hole size. Separate switches for severed fingers and toes, wound bleeding and flying organs.
+[*][b]Settings > Mod settings > Brutality:[/b] switch gore on or off (restart required), and [b]Gore without progression[/b] to unlock every gore tier at once and tune the punch-through: on/off, killing blows only, the damage threshold (default 50% of the part's health) and the hole size. Separate switches for severed fingers and toes, wound bleeding, scars and flying organs.
 [*][b]Brutality panel in game:[/b] show or hide the skill HUD and the body-part labels (Alt).
 [/list]
 

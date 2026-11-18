@@ -49,7 +49,8 @@ internal static class StockWoundBuild
         cancellation.ThrowIfCancellationRequested();
         punchVolume = null;
         // Cut-off fingers are removed from the body mesh (the human skeletons have no finger bones) and capped at the knuckle.
-        var fingerCut = look.Race.GetBool("is robot") ? null : StockFingerMesh.Build(body, rig, look, view.CutFingers, view.CutToes);
+        var fingerCut = look.Race.GetBool("is robot") ? null : StockFingerMesh.Build(body, rig, look, view.CutFingers, view.CutToes,
+            view.HealedFingers, view.HealedToes);
 
         // The stock renderer cannot project a bruise into skin and cloth materials. Its standalone
         // opaque crush cards can cover clothes or hover over a missing head. Keep the actual cuts.
@@ -110,6 +111,8 @@ internal static class StockWoundBuild
                 indexOverrides: fingerCut?.Indices);
             if (!clipped.HasTriangles) return null;
             skin = clipped.Skin;
+            // Healed finger and toe stumps: skin in the body's own material, drawn with it.
+            if (fingerCut?.Healed is { } healed) skin.SubMeshes.AddRange(healed.SubMeshes);
         }
         // Blood run down from the open cuts, on the skin here and on the garments over it below.
         bool bleeding = StockWoundPresentation.Bleeding && ordinary.Bleeds.Count > 0;

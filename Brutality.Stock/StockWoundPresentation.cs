@@ -302,7 +302,7 @@ internal sealed class StockWoundPresentation
         key = default;
         if (item.Hidden || item.FreezeFrom is not null || !display.ByKey.TryGetValue(item.Key, out actor)) return false;
         var stamp = stamps.GetValue(actor.Wound, static value => new(value.Body.StateKey(), value.Bruises?.StateKey() ?? 0,
-            value.Head with { HeavyHits = 0 }, value.Hole, value.AttachedHead, value.CutFingers, value.CutToes, value.Scars?.StateKey() ?? 0));
+            value.Head with { HeavyHits = 0 }, value.Hole, value.AttachedHead, value.CutFingers | value.HealedFingers << 10, value.CutToes | value.HealedToes << 10, value.Scars?.StateKey() ?? 0));
         if (stamp.Attached is not null && !item.Appearance.Headless) return false;
         // Build major cuts on the limb pass's skin so the existing stump remains attached.
         if (StockHeadMeshes.IsGeneratedBody(item.Appearance)

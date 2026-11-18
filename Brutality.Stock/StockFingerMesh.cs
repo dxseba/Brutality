@@ -10,28 +10,35 @@ namespace Meitou.Brutality;
 /// Cut-off fingers. Kenshi's human skeletons end at the hand bone (the fingers are modelled but skinned to the hand alone), so a
 /// severed finger is found in the mesh itself: past a knuckle line the hand's surface falls apart into separate connected
 /// pieces, one per finger, and the cut finger's triangles are dropped whole, curl and all. The opening left at its base is
-/// closed with a cap on the real rim, flesh at the edge and bone at the core.
+/// closed with a cap on the real rim, flesh at the edge and bone at the core; once the hand or foot has healed, with the skin drawn
+/// over it instead.
 /// </summary>
 internal static class StockFingerMesh
 {
     static readonly bool trace = Environment.GetEnvironmentVariable("MEITOU_BRUTALITY_TRACE_HITS") == "1";
 
-    /// <summary>Per source submesh, its index list without the cut fingers (null: unchanged), and the stump caps.</summary>
-    internal sealed record Cut(uint[]?[] Indices, OgreMesh? Stumps);
+    /// <summary>
+    /// Per source submesh, its index list without the cut fingers (null: unchanged), the open stumps' caps, and the healed stumps' skin
+    /// (in the body's own texture, to be drawn with its skin).
+    /// </summary>
+    internal sealed record Cut(uint[]?[] Indices, OgreMesh? Stumps, OgreMesh? Healed = null);
 
     readonly record struct Corner(int Part, uint Index);
 
     /// <summary>
     /// The cut-down index lists and stump caps for the fingers of <paramref name="mask"/> and the toes of <paramref name="toeMask"/>
-    /// (bits 0-4 left, 5-9 right); null when none apply.
+    /// (bits 0-4 left, 5-9 right); null when none apply. The digits of <paramref name="healedMask"/> and <paramref name="healedToes"/> are
+    /// closed over with skin.
     /// </summary>
-    internal static Cut? Build(OgreMesh mesh, SkeletonRig rig, CharacterAppearance look, int mask, int toeMask = 0)
+    internal static Cut? Build(OgreMesh mesh, SkeletonRig rig, CharacterAppearance look, int mask, int toeMask = 0,
+        int healedMask = 0, int healedToes = 0)
     {
         if (((mask | toeMask) & StockBrokenFingers.AllMask) == 0 || mesh.SkeletonName is not { } skeleton) return null;
         var model = MeshCut.SourceModel(mesh, rig.BoneCount);
         var palette = StockTissuePalette.For(look);
         var removed = new HashSet<(int Part, int Triangle)>();
         var caps = new List<Vertex>();
+        var skin = new List<Vertex>();
         foreach (var (name, shift) in new[] { ("L", 0), ("R", StockBrokenFingers.FingersPerHand) })
         {
             int cut = mask >> shift & StockBrokenFingers.LeftMask;
@@ -40,7 +47,7 @@ internal static class StockFingerMesh
             var along = wrist - rig.BindPosition[forearm];
             if (along.LengthSquared() < 1e-10f) continue;
             along = Vector3.Normalize(along);
-            CutHand(model, hand, wrist, along, cut, name, removed, caps, palette, toes: false);
+            CutHand(model, hand, wrist, along, cut, healedMask >> shift & StockBrokenFingers.LeftMask, name, removed, caps, skin, palette, toes: false);
         }
         foreach (var (name, shift) in new[] { ("L", 0), ("R", StockBrokenFingers.FingersPerHand) })
         {
@@ -51,7 +58,7 @@ internal static class StockFingerMesh
             var along = ball - rig.BindPosition[foot];
             if (along.LengthSquared() < 1e-10f) continue;
             along = Vector3.Normalize(along);
-            CutHand(model, toe, ball, along, cut, name, removed, caps, palette, toes: true);
+            CutHand(model, toe, ball, along, cut, healedToes >> shift & StockBrokenFingers.LeftMask, name, removed, caps, skin, palette, toes: true);
         }
         if (removed.Count == 0) return null;
 
@@ -71,16 +78,25 @@ internal static class StockFingerMesh
             stumps = MeshCut.FromTriangles(caps, skeleton);
             OgreMeshWeld.Apply(stumps);
         }
-        return new(indices, stumps);
+        OgreMesh? healed = null;
+        if (skin.Count > 0)
+        {
+            healed = MeshCut.FromTriangles(skin, skeleton);
+            if (mesh.SubMeshes.FirstOrDefault()?.MaterialName is { } material)
+                foreach (var sub in healed.SubMeshes) sub.MaterialName = material;
+        }
+        if (trace) Console.WriteLine($"Brutality stock digit stumps open={caps.Count / 3} healed={skin.Count / 3} triangles");
+        return new(indices, stumps, healed);
     }
 
-    static void CutHand(Model model, int hand, Vector3 wrist, Vector3 along, int cut, string name,
-        HashSet<(int, int)> removed, List<Vertex> caps, StockTissuePalette palette, bool toes)
+    static void CutHand(Model model, int hand, Vector3 wrist, Vector3 along, int cut, int healed, string name,
+        HashSet<(int, int)> removed, List<Vertex> caps, List<Vertex> skin, StockTissuePalette palette, bool toes)
     {
         string kind = toes ? "toe" : "finger";
         // The hand's triangles (all corners carried mostly by the hand bone), with seam-split corners welded by position.
         var weld = new Dictionary<(int, int, int), int>();
         var positions = new List<Vector3>();
+        var corners = new List<Vertex>();   // the first source corner welded into each position: its skin texture and weights
         var triangles = new List<(int Part, int Triangle, int A, int B, int C)>();
         Vertex? template = null;
         for (int p = 0; p < model.Parts.Count; p++)
@@ -93,7 +109,7 @@ internal static class StockFingerMesh
                 if (ia >= v.Length || ib >= v.Length || ic >= v.Length
                     || Dominant(v[ia]) != hand || Dominant(v[ib]) != hand || Dominant(v[ic]) != hand) continue;
                 template ??= v[ia];
-                triangles.Add((p, i, Weld(v[ia].Position), Weld(v[ib].Position), Weld(v[ic].Position)));
+                triangles.Add((p, i, Weld(v[ia]), Weld(v[ib]), Weld(v[ic])));
             }
         }
         if (triangles.Count < (toes ? 20 : 40) || template is not { } source) return;
@@ -175,15 +191,21 @@ internal static class StockFingerMesh
             var rim = edges.Where(pair => pair.Value.Removed > 0 && pair.Value.Kept > 0).Select(pair => pair.Key).ToList();
             var tip = piece.Aggregate(Vector3.Zero, (sum, i) => sum + positions[i]) / piece.Count;
             foreach (var loop in Loops(rim))
-                if (loop.Count >= 3) AddCap(caps, source, [.. loop.Select(i => positions[i])], tip, palette);
+            {
+                if (loop.Count < 3) continue;
+                if ((healed >> finger & 1) != 0) AddSkin(skin, [.. loop.Select(i => corners[i])], tip);
+                else AddCap(caps, source, [.. loop.Select(i => positions[i])], tip, palette);
+            }
         }
 
-        int Weld(Vector3 position)
+        int Weld(in Vertex corner)
         {
+            var position = corner.Position;
             var key = ((int)MathF.Round(position.X * 4000), (int)MathF.Round(position.Y * 4000), (int)MathF.Round(position.Z * 4000));
             if (weld.TryGetValue(key, out int index)) return index;
             weld.Add(key, index = positions.Count);
             positions.Add(position);
+            corners.Add(corner);
             return index;
         }
 
@@ -285,6 +307,38 @@ internal static class StockFingerMesh
                 Tri(V(pc, palette.Flesh, facing), V(q, palette.Flesh, facing), V(qc, palette.Flesh, facing));
                 Tri(V(centre, palette.Bone, facing), V(pc, palette.Bone, facing), V(qc, palette.Bone, facing));
             }
+        }
+    }
+
+    /// <summary>
+    /// A healed stump: the rim's own skin drawn over the end in a low dome towards where the digit was, its texture carried in from the rim.
+    /// </summary>
+    static void AddSkin(List<Vertex> triangles, List<Vertex> rim, Vector3 tip)
+    {
+        var centre = rim.Aggregate(Vector3.Zero, (sum, p) => sum + p.Position) / rim.Count;
+        var outward = tip - centre;
+        if (outward.LengthSquared() < 1e-12f) return;
+        outward = Vector3.Normalize(outward);
+        float radius = rim.Average(p => Vector3.Distance(p.Position, centre));
+        var top = centre + outward * radius * .55f;
+        var uv = rim.Aggregate(Vector2.Zero, (sum, p) => sum + p.Uv) / rim.Count;
+        var apex = rim[0] with { Position = top, Normal = outward, Uv = uv };
+        Vertex Mid(in Vertex p) => p with
+        {
+            Position = Vector3.Lerp(p.Position, top, .5f) + outward * radius * .15f,
+            Normal = Vector3.Normalize(Vector3.Lerp(p.Normal, outward, .6f)), Uv = Vector2.Lerp(p.Uv, uv, .5f),
+        };
+        void Face(in Vertex a, in Vertex b, in Vertex c)
+        {
+            bool flip = Vector3.Dot(Vector3.Cross(b.Position - a.Position, c.Position - a.Position), outward) < 0;
+            triangles.Add(a); triangles.Add(flip ? c : b); triangles.Add(flip ? b : c);
+        }
+        for (int i = 0; i < rim.Count; i++)
+        {
+            var a = rim[i];
+            var b = rim[(i + 1) % rim.Count];
+            var aMid = Mid(a); var bMid = Mid(b);
+            Face(a, b, bMid); Face(a, bMid, aMid); Face(aMid, bMid, apex);
         }
     }
 

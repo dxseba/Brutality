@@ -35,6 +35,11 @@ internal sealed class StockWoundRules(Func<ChestHoleRule> punchSettings, Func<bo
         public int BrokenToes { get; init; }
         [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
         public int CutToes { get; init; }
+        /// <summary>The cut fingers and toes whose stumps have healed over with skin, in the same bits (a subset of the cut ones).</summary>
+        [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+        public int HealedFingers { get; init; }
+        [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+        public int HealedToes { get; init; }
         [System.Text.Json.Serialization.JsonIgnore]
         public long? PunchTick { get; init; }
         [System.Text.Json.Serialization.JsonIgnore]
@@ -55,10 +60,11 @@ internal sealed class StockWoundRules(Func<ChestHoleRule> punchSettings, Func<bo
         public ChestHoleState? Hole;
         public HeadCutState? AttachedHead;
         public long? PunchTick;
-        public int BrokenFingers, CutFingers, BrokenToes, CutToes;
+        public int BrokenFingers, CutFingers, BrokenToes, CutToes, HealedFingers, HealedToes;
         public View Snapshot() => new(Body.Snapshot(), Head, Hole, AttachedHead)
             { PunchTick = PunchTick, Bruises = Bruises.Snapshot() is { HasAny: true } bruises ? bruises : null,
-              Scars = Scars.Snapshot() is { HasAny: true } scars ? scars : null, BrokenFingers = BrokenFingers, CutFingers = CutFingers, BrokenToes = BrokenToes, CutToes = CutToes };
+              Scars = Scars.Snapshot() is { HasAny: true } scars ? scars : null, BrokenFingers = BrokenFingers, CutFingers = CutFingers, BrokenToes = BrokenToes, CutToes = CutToes,
+              HealedFingers = HealedFingers & CutFingers, HealedToes = HealedToes & CutToes };
         public void Restore(View view)
         {
             Body = WoundBody.From(view.Body);
@@ -68,6 +74,8 @@ internal sealed class StockWoundRules(Func<ChestHoleRule> punchSettings, Func<bo
             BrokenFingers = view.BrokenFingers & StockBrokenFingers.AllMask & ~CutFingers;
             CutToes = view.CutToes & StockBrokenFingers.AllMask;
             BrokenToes = view.BrokenToes & StockBrokenFingers.AllMask & ~CutToes;
+            HealedFingers = view.HealedFingers & CutFingers;
+            HealedToes = view.HealedToes & CutToes;
             Head = view.Head;
             Hole = view.Hole;
             AttachedHead = view.AttachedHead ?? AttachedHead;
@@ -253,6 +261,7 @@ internal sealed class StockWoundRules(Func<ChestHoleRule> punchSettings, Func<bo
                 {
                     actor.CutFingers = severed;
                     actor.BrokenFingers &= ~severed;
+                    actor.HealedFingers = 0;   // a fresh cut leaves every finger stump open again until the hand heals
                     state.changed = true;
                     if (trace) Console.WriteLine($"Brutality stock cut finger actor={hit.Victim} part={part.Name} mask={severed:X} tick={hit.Tick}");
                 }
@@ -261,6 +270,7 @@ internal sealed class StockWoundRules(Func<ChestHoleRule> punchSettings, Func<bo
                 {
                     actor.CutToes = cutToes;
                     actor.BrokenToes &= ~cutToes;
+                    actor.HealedToes = 0;
                     state.changed = true;
                     if (trace) Console.WriteLine($"Brutality stock cut toe actor={hit.Victim} part={part.Name} mask={cutToes:X} tick={hit.Tick}");
                 }
@@ -321,7 +331,7 @@ internal sealed class StockWoundRules(Func<ChestHoleRule> punchSettings, Func<bo
                 var actor = Find(id, cold);
                 if (command.Kind == "restore")
                 {
-                    actor.CutFingers = actor.CutToes = actor.BrokenFingers = actor.BrokenToes = 0;
+                    actor.CutFingers = actor.CutToes = actor.BrokenFingers = actor.BrokenToes = actor.HealedFingers = actor.HealedToes = 0;
                     changed = true;
                     continue;
                 }
@@ -479,7 +489,8 @@ internal sealed class StockWoundRules(Func<ChestHoleRule> punchSettings, Func<bo
     {
         foreach (var (id, actor) in active)
         {
-            if (!actor.Body.Snapshot().HasAny && !actor.Bruises.Snapshot().HasAny && actor.BrokenFingers == 0 && actor.BrokenToes == 0) continue;
+            if (!actor.Body.Snapshot().HasAny && !actor.Bruises.Snapshot().HasAny && actor.BrokenFingers == 0 && actor.BrokenToes == 0
+                && (actor.CutFingers & ~actor.HealedFingers) == 0 && (actor.CutToes & ~actor.HealedToes) == 0) continue;
             if (!world.Characters.TryResolveNext(id, out int slot)
                 || world.Characters.Cold(slot)?.Medical is not { Dead: false } medical) continue;
             bool Full(Func<BodyPartTemplate, bool> match)
@@ -517,6 +528,21 @@ internal sealed class StockWoundRules(Func<ChestHoleRule> punchSettings, Func<bo
             {
                 actor.BrokenFingers = fingers;
                 changed = true;
+            }
+            // Cut-off digits close over with skin once their hand or foot is whole again, as the healed limb stumps do.
+            if (ScarSetting())
+            {
+                int healedFingers = actor.HealedFingers, healedToes = actor.HealedToes;
+                if (Healed(WoundSegments.LeftHand)) healedFingers |= actor.CutFingers & StockBrokenFingers.LeftMask;
+                if (Healed(WoundSegments.RightHand)) healedFingers |= actor.CutFingers & StockBrokenFingers.RightMask;
+                if (Healed(WoundSegments.LeftToes)) healedToes |= actor.CutToes & StockBrokenFingers.LeftMask;
+                if (Healed(WoundSegments.RightToes)) healedToes |= actor.CutToes & StockBrokenFingers.RightMask;
+                if (healedFingers != actor.HealedFingers || healedToes != actor.HealedToes)
+                {
+                    (actor.HealedFingers, actor.HealedToes) = (healedFingers, healedToes);
+                    changed = true;
+                    if (trace) Console.WriteLine($"Brutality stock healed digit stumps actor={id} fingers={healedFingers:X} toes={healedToes:X}");
+                }
             }
             int brokenToes = actor.BrokenToes;
             if ((brokenToes & StockBrokenFingers.LeftMask) != 0 && Healed(WoundSegments.LeftToes)) brokenToes &= ~StockBrokenFingers.LeftMask;

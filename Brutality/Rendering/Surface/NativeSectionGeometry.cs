@@ -418,18 +418,43 @@ internal static partial class NativeSectionGeometry
             if (bindBacking is not null)
                 for (int i = 0; i < floor.Length; i++) floor[i] = bindBacking(floor[i]);
 #endif
-            var triangles = SectionTriangles(floor, u, v);
-            var outline = rim.Select(p => p.Position + p.Morph).ToArray();
+            var fullOutline = rim.Select(p => p.Position + p.Morph).ToArray();
             // Reserve only vertices that later contours can actually use.
             int reserve = 15 * Math.Min(budget, unprocessedRimPoints);
-            AppendSectionBacking(floor, triangles, outline, normalized, sectionSkin, backingDepth, 32768 - result.Count - reserve, Triangle);
-            // Reserve the remaining contours' flesh first, so a bone detail can never overflow the shared cap buffer.
-            if (!mechanical) AppendLimbBoneSection(floor, triangles, outline, groups, normalized, u, v,
-                32768 - result.Count - reserve, Triangle, bloodColour);
+            foreach (var part in FloorParts(rim))
+            {
+                var partFloor = part.Select(i => floor[i]).ToArray();
+                var outline = part.Select(i => fullOutline[i]).ToArray();
+                var triangles = SectionTriangles(partFloor, u, v);
+                AppendSectionBacking(partFloor, triangles, outline, normalized, sectionSkin, backingDepth, 32768 - result.Count - reserve, Triangle);
+                // Reserve the remaining contours' flesh first, so a bone detail can never overflow the shared cap buffer.
+                if (!mechanical) AppendLimbBoneSection(partFloor, triangles, outline, groups, normalized, u, v,
+                    32768 - result.Count - reserve, Triangle, bloodColour);
+            }
         }
         }
         if (normalized.FullBody) FitSectionBacking(result, normalized, sectionSkin, backingDepth);
         return result.Count > 0 ? result.ToArray() : null;
+    }
+
+    /// <summary>
+    /// The rim indices whose floor fills as one fan. A contour that joined points of two articulated parts (a wrist laid against the trunk,
+    /// the jaw against the neck) fills its floor once per part, from that part's own points in order: one fan across both stretched into a
+    /// sheet after the swinging part. The rim's narrow bands stay whole, each corner on its own bones, so the skin edge does not part from it.
+    /// </summary>
+    static IEnumerable<int[]> FloorParts(List<Point> rim)
+    {
+        var parts = rim.Where(point => point.Component >= 0).Select(point => point.Component).Distinct().ToArray();
+        if (parts.Length < 2)
+        {
+            yield return [.. Enumerable.Range(0, rim.Count)];
+            yield break;
+        }
+        foreach (int part in parts)
+        {
+            int[] own = [.. Enumerable.Range(0, rim.Count).Where(i => rim[i].Component == part || rim[i].Component < 0)];
+            if (own.Length >= 3) yield return own;
+        }
     }
 
     static Vector3[] Insets(List<Point> rim, Vector3 normal, Vector3 u, Vector3 v)

@@ -24,8 +24,13 @@ public sealed partial class WeaponBloodState
         for (int i = available.Length - 1; i >= 0; i--) if (available[i].Tick <= tick) return available[i];
         return null;
     }
+    const int PresentTicks = 6;
+    long presentedRevision = -1, nextPresent;
     public void SlowWorld(World world)
     {
+        // A new stain shows at once; otherwise the drawn and sheathed weapons are looked over a few times a second, not every tick.
+        if (revision == presentedRevision && world.Tick < nextPresent && world.Tick >= nextPresent - PresentTicks) return;
+        presentedRevision = revision; nextPresent = world.Tick + PresentTicks;
         var result = new Dictionary<CharacterId, WeaponStainCharacter>();
         var previous = frames.LastOrDefault();
         if (stains.Count > 0 || durable.Count > 0)

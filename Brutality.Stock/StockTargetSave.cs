@@ -32,7 +32,9 @@ internal static class StockTargetSave
             (AccessTools.Method(typeof(OrderSave), nameof(OrderSave.Write)), null, nameof(Written), null),
             (AccessTools.Method(typeof(OrderSave), nameof(OrderSave.Read)), null, nameof(ReadLegacy), null),
             (AccessTools.Method(typeof(OrderSave), "Restore"), nameof(BeforeRestore), nameof(Restored), nameof(AfterRestore)),
-            (AccessTools.Method(typeof(World), "OrderOwnerOf", [typeof(TaskType)]), nameof(ResolveOwner), null, null),
+            // Meitou 0.21 added an on-site flag to OrderOwnerOf.
+            (AccessTools.Method(typeof(World), "OrderOwnerOf", [typeof(TaskType), typeof(bool)])
+                ?? AccessTools.Method(typeof(World), "OrderOwnerOf", [typeof(TaskType)]), nameof(ResolveOwner), null, null),
         };
         if (queueAdd is null || methods.Any(method => method.Original is null))
         { context.Log("Brutality aimed-order persistence unavailable on this host"); return; }

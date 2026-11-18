@@ -22,6 +22,8 @@ public sealed partial class WeaponBloodState(RngPurpose purpose = default) : ITi
     readonly Dictionary<string, Vector4> durable = new(StringComparer.Ordinal);
     long revision;
     bool dirty;
+    const int SweepTicks = 90;
+    long nextSweep, lastSweep = long.MaxValue;
     public IReadOnlyList<WeaponStainView> Views { get; private set; } = [];
     internal static WeaponBloodState? For(World world) => world.Systems.OfType<WeaponBloodState>().FirstOrDefault();
 
@@ -83,6 +85,10 @@ public sealed partial class WeaponBloodState(RngPurpose purpose = default) : ITi
     {
         BindWorld(world);
         if (durable.Count == 0 && authoritativeSidecar) return;
+        // Every item the stains are read or deposited through adopts itself (TryGet, Deposit); this sweep only binds saved stains to items
+        // nothing asked about yet, so it need not walk every inventory in the world each tick.
+        if (world.Tick >= nextSweep || world.Tick < lastSweep) { lastSweep = world.Tick; nextSweep = world.Tick + SweepTicks; }
+        else { Publish(); return; }
         for (int slot = 0; slot < world.Characters.HighWater; slot++)
             if (world.Characters.Cold(slot)?.Inventory is { } inventory) AdoptInventory(inventory, 0);
         foreach (var ground in world.GroundItems.All) { Adopt(ground.Item); if (ground.Item.Contents is { } bag) AdoptInventory(bag, 0); }

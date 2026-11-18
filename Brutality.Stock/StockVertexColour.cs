@@ -27,11 +27,17 @@ internal static class StockVertexColour
         try
         {
             var shaders = typeof(Model).Assembly.GetType("Meitou.Game.Rendering.Characters.CharacterShaders", throwOnError: true)!;
-            var source = AccessTools.Method(shaders, "VertexSource", [typeof(bool)]);
+            // Meitou 0.21 builds the vertex stage in VertexBody(motion, row); older builds in VertexSource(motion).
+            var source = AccessTools.Method(shaders, "VertexBody", [typeof(bool), typeof(bool)])
+                ?? AccessTools.Method(shaders, "VertexSource", [typeof(bool)]);
+            object[] plainArguments = source?.GetParameters().Length == 2 ? [false, false] : [false];
             var vertex = AccessTools.Method(shaders, "Vertex", []);
-            var fragment = AccessTools.Method(shaders, "Fragment", [typeof(bool)]);
+            // Meitou 0.21's visibility resolve rebuilds the vertex program inside a fragment shader from VertexBody and FragmentBody, so
+            // both bodies carry the varying; older builds only have Fragment.
+            var fragment = AccessTools.Method(shaders, "FragmentBody", [typeof(bool)])
+                ?? AccessTools.Method(shaders, "Fragment", [typeof(bool)]);
             if (source?.ReturnType != typeof(string) || vertex is null || fragment?.ReturnType != typeof(string)
-                || source.Invoke(null, [false]) is not string plain || !TryPatchVertex(plain, out _)
+                || source.Invoke(null, plainArguments) is not string plain || !TryPatchVertex(plain, out _)
                 || fragment.Invoke(null, [false]) is not string early || !TryPatchFragment(early, out _)
                 || fragment.Invoke(null, [true]) is not string late || !TryPatchFragment(late, out _))
             {

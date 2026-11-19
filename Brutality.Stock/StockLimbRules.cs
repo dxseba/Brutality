@@ -63,9 +63,6 @@ internal static class StockLimbRules
             database = context.Data;
             var apply = AccessTools.Method(typeof(CombatSystem), nameof(CombatSystem.Apply),
                 [typeof(World), typeof(Effect).MakeByRefType()]) ?? throw new MissingMethodException(nameof(CombatSystem.Apply));
-            var land = typeof(HitResolver).GetMethods(BindingFlags.Public | BindingFlags.Static)
-                .Single(m => m.Name == nameof(HitResolver.LandDetailed) && m.IsGenericMethodDefinition);
-            var cover = AccessTools.Inner(typeof(CombatSystem), "CoverRoll") ?? throw new MissingMemberException("CoverRoll");
             var medical = AccessTools.Method(typeof(MedicalState), nameof(MedicalState.ApplyHit),
                 [typeof(int), typeof(HitDamage).MakeByRefType(), typeof(MedicalContext).MakeByRefType(), typeof(List<MedicalEvent>)])
                 ?? throw new MissingMethodException(nameof(MedicalState.ApplyHit));
@@ -74,7 +71,7 @@ internal static class StockLimbRules
                 ?? throw new MissingMethodException("Knockdown");
             context.Harmony.Patch(apply, prefix: Patch(nameof(ApplyPrefix)), finalizer: Patch(nameof(ApplyFinalizer)));
             context.Harmony.Patch(knockdown, postfix: Patch(nameof(KnockdownPostfix)));
-            context.Harmony.Patch(land.MakeGenericMethod(cover), prefix: Patch(nameof(LandPrefix)));
+            if (!StockLandHooks.Add(context, LandPrefix)) throw new MissingMethodException(nameof(HitResolver.LandDetailed));
             context.Harmony.Patch(medical, postfix: Patch(nameof(MedicalPostfix)));
             return true;
         }
@@ -127,8 +124,9 @@ internal static class StockLimbRules
         if (trace) Console.WriteLine(FormattableString.Invariant($"Brutality stock limb body launch owner={contact.Owner} nativePush={raw.Push.Length():F1}->{push.Length():F1} bodySpeed={vc.Knockdown.Length():F1}"));
     }
 
-    static void LandPrefix(MedicalState medical, in DamagePacket packet, float toughness, CombatConstants c)
+    static void LandPrefix(MedicalState medical, in MedicalContext ctx, in DamagePacket packet, float toughness, CombatConstants c, bool bolt)
     {
+        if (bolt) return;   // melee and executions only, as the CoverRoll instantiation it hooked
         if (current is not { Applied: false } contact || !ReferenceEquals(contact.Medical, medical)) return;
         contact.Packet = packet;
         contact.Toughness = toughness;
@@ -220,7 +218,7 @@ internal static class StockLimbRules
                 foreach (var part in medical.Parts)
                 {
                     if (part.Template.LimbSlot is >= 0 and <= 3 and var limb && (medical.LimbBits >> limb * 2 & 3) != 0) continue;
-                    if (!float.IsFinite(part.Flesh) || !(part.MaxHp > 0) || part.Flesh < part.MaxHp - .01f) { whole = false; break; }
+                    if (!float.IsFinite(part.Flesh) || !(part.MaxHp > 0) || StockHealth.Short(part.Flesh, part.MaxHp)) { whole = false; break; }
                 }
                 if (whole)
                     foreach (var cut in cuts)

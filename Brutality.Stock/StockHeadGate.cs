@@ -33,17 +33,10 @@ internal static class StockHeadGate
     internal static bool Install(ModContext context)
     {
         var combat = typeof(CombatSystem);
-        var resolver = typeof(HitResolver).GetMethods(BindingFlags.Public | BindingFlags.Static)
-            .Single(method => method.Name == nameof(HitResolver.LandDetailed) && method.IsGenericMethodDefinition);
-        var cover = AccessTools.Inner(combat, "CoverRoll");
-        var bolt = AccessTools.Inner(combat, "BoltCover");
-        if (cover is null || bolt is null) return false;
         var patches = new (MethodInfo? Host, string Prefix, string? Finalizer)[]
         {
             (AccessTools.Method(combat, nameof(CombatSystem.Apply), [typeof(World), typeof(Effect).MakeByRefType()]), nameof(BeginMelee), nameof(EndContact)),
             (AccessTools.Method(combat, nameof(CombatSystem.Execute)), nameof(BeginExecution), nameof(EndContact)),
-            (resolver.MakeGenericMethod(cover), nameof(BeforeArmour), null),
-            (resolver.MakeGenericMethod(bolt), nameof(BeginProjectile), nameof(EndProjectile)),
             (AccessTools.Method(typeof(MedicalState), nameof(MedicalState.ApplyHit), [typeof(int), typeof(HitDamage).MakeByRefType(),
                 typeof(MedicalContext).MakeByRefType(), typeof(List<MedicalEvent>)]), nameof(BeginMedical), nameof(EndMedical)),
             (AccessTools.Method(typeof(MedicalState), nameof(MedicalState.Decapitate)), nameof(Decapitate), null),
@@ -63,6 +56,7 @@ internal static class StockHeadGate
                 }
                 context.Harmony.Patch(host, prefix: Patch(prefix), finalizer: Patch(finalizer));
             }
+            if (!StockLandHooks.Add(context, BeforeLand, AfterLand)) throw new MissingMethodException(nameof(HitResolver.LandDetailed));
             return true;
         }
         catch (Exception error)
@@ -104,13 +98,22 @@ internal static class StockHeadGate
 
     static Exception? EndContact(Exception? __exception, Contact? __state) { active = __state; return __exception; }
 
-    static void BeforeArmour(MedicalState medical, in DamagePacket packet)
+    [ThreadStatic] static Stack<MedicalState?>? projectiles;
+
+    static void BeforeLand(MedicalState medical, in MedicalContext ctx, in DamagePacket packet, float toughness, CombatConstants c, bool bolt)
     {
-        if (active is { } contact && ReferenceEquals(medical, contact.Medical)) contact.Packet = packet;
+        if (bolt)
+        {
+            (projectiles ??= new()).Push(projectile);
+            projectile = medical;
+        }
+        else if (active is { } contact && ReferenceEquals(medical, contact.Medical)) contact.Packet = packet;
     }
 
-    static void BeginProjectile(MedicalState medical, out MedicalState? __state) { __state = projectile; projectile = medical; }
-    static Exception? EndProjectile(Exception? __exception, MedicalState? __state) { projectile = __state; return __exception; }
+    static void AfterLand(MedicalState medical, bool bolt)
+    {
+        if (bolt && projectiles is { Count: > 0 } saved) projectile = saved.Pop();
+    }
 
     static void BeginMedical(MedicalState __instance, int part, in HitDamage hit, out Contact? __state)
     {

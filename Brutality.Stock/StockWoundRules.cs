@@ -499,7 +499,7 @@ internal sealed class StockWoundRules(Func<ChestHoleRule> punchSettings, Func<bo
                 foreach (var part in medical.Parts)
                 {
                     if (!match(part.Template)) continue;
-                    if (!float.IsFinite(part.Flesh) || !(part.MaxHp > 0) || part.Flesh < part.MaxHp - .01f) return false;
+                    if (!float.IsFinite(part.Flesh) || !(part.MaxHp > 0) || StockHealth.Short(part.Flesh, part.MaxHp)) return false;
                     any = true;
                 }
                 return any;

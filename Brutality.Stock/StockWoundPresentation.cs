@@ -19,7 +19,7 @@ namespace Meitou.Brutality;
 
 internal sealed class StockWoundPresentation
 {
-    const int MaximumVariants = 24, MaximumOrdinaryVariants = 18;
+    const int MaximumVariants = 72, MaximumOrdinaryVariants = 60;
     static readonly TimeSpan PunchUploadGrace = TimeSpan.FromSeconds(5);
     static StockWoundPresentation? installed;
     readonly ConditionalWeakTable<object, Display> displays = new();
@@ -67,7 +67,7 @@ internal sealed class StockWoundPresentation
         public readonly Dictionary<long, ActorView> ByKey = [];
         public readonly HashSet<long> StartedDetached = [];
         /// <summary>Corpses whose wounds were dropped to make room for new ones: shown plain until they leave the scene.</summary>
-        public readonly Dictionary<long, long> Cleared = [];
+        public readonly Dictionary<long, ulong> Cleared = [];
         /// <summary>The wounds already bled, by owner, wound birth tick and wound clock.</summary>
         public readonly HashSet<(CharacterId, long, int)> Bled = [];
         public readonly List<BrutalityPartLabel> HeadLabels = [];
@@ -161,8 +161,11 @@ internal sealed class StockWoundPresentation
                         display.ByKey.TryAdd(key, new(id, StockWoundRules.EmptyView, worn));
             foreach (long key in display.Parked.Keys.Where(key => !display.ByKey.ContainsKey(key)).ToArray())
                 display.Parked.Remove(key);
+            // A cleared body gets its wounds back once it is up again, or a living one once they change at all (a new cut often merges
+            // into an old one and keeps its birth tick): a knocked-out fighter who came round lost them for good before.
             foreach (long key in display.Cleared.Keys.Where(key => !display.ByKey.ContainsKey(key)
-                    || LastWound(display.ByKey[key]) != display.Cleared[key]).ToArray())
+                    || Standing(display, display.ByKey[key])
+                    || ClearedState(display.ByKey[key]) != display.Cleared[key] && !Dead(display, display.ByKey[key])).ToArray())
                 display.Cleared.Remove(key);
             foreach (long key in display.Shown.Keys.Where(key => !display.ByKey.ContainsKey(key)).ToArray())
             {
@@ -199,6 +202,11 @@ internal sealed class StockWoundPresentation
                     if (trace && stamp.Hole is not null && variant.PunchExit is { Length: > 0 }
                         && (!display.Shown.TryGetValue(item.Key, out var previous) || previous.Key != key))
                         Console.WriteLine($"Brutality stock punch-through shown owner={actor.Owner} tick={shown.ShownTick} born={wound.PunchTick}");
+                    // The look this one replaces is never drawn again. Kept, every hit of a long fight left one more whole body behind
+                    // until they filled the budget and the corpses gave up their real wounds for them.
+                    if (display.Shown.TryGetValue(item.Key, out var replaced) && replaced.Key != key
+                        && display.Variants.Remove(replaced.Key, out var stale) && stale is not null)
+                        Retire(stale);
                     display.Shown[item.Key] = (key, variant);
                     list.Items[i] = item with { Appearance = variant.Look };
                     if (variant.PunchExit is { Length: > 0 } exit && wound.PunchTick is { } birth && stamp.Hole is { } hole
@@ -344,7 +352,7 @@ internal sealed class StockWoundPresentation
                 nextRefusalTrace = Stopwatch.GetTimestamp() + Stopwatch.Frequency * 2;
                 int wanting = list.Items.Count(item => display.ByKey.ContainsKey(item.Key) && !item.Hidden);
                 int looks = list.Items.Count(item => TryLook(display, item, out _, out var k) && !display.Variants.ContainsKey(k));
-                Console.WriteLine($"Brutality stock wound build idle wounded={wanting} unbuilt={looks} cleared={display.Cleared.Count} variants={display.Variants.Count}");
+                Console.WriteLine($"Brutality stock wound build idle wounded={wanting} unbuilt={looks} cleared={display.Cleared.Count} variants={display.Variants.Count} {StockHeadMeshes.Counters()}");
             }
             return;
         }
@@ -372,7 +380,7 @@ internal sealed class StockWoundPresentation
             if (trace && Stopwatch.GetTimestamp() > nextRefusalTrace)
             {
                 nextRefusalTrace = Stopwatch.GetTimestamp() + Stopwatch.Frequency;
-                Console.WriteLine($"Brutality stock wound build waits capacity={StockHeadMeshes.TorsoCapacity(cost, foreground: foreground)} variants={display.Variants.Count} shown={display.Shown.Count} cleared={display.Cleared.Count}");
+                Console.WriteLine($"Brutality stock wound build waits capacity={StockHeadMeshes.TorsoCapacity(cost, foreground: foreground)} variants={display.Variants.Count} shown={display.Shown.Count} cleared={display.Cleared.Count} {StockHeadMeshes.Counters()}");
             }
             return;
         }
@@ -415,7 +423,7 @@ internal sealed class StockWoundPresentation
             display.Shown.Remove(drawKey);
             display.StartedDetached.Remove(drawKey);
             display.Parked.Remove(drawKey);
-            display.Cleared[drawKey] = display.ByKey.TryGetValue(drawKey, out var cleared) ? LastWound(cleared) : 0;
+            display.Cleared[drawKey] = display.ByKey.TryGetValue(drawKey, out var cleared) ? ClearedState(cleared) : 0;
             if (trace && display.ByKey.TryGetValue(drawKey, out var gone))
             {
                 bool resolved = display.World.Characters.TryResolveNext(gone.Owner, out int at);
@@ -502,6 +510,16 @@ internal sealed class StockWoundPresentation
         }
         return best;
     }
+
+    static ulong ClearedState(in ActorView actor) => actor.Wound.Body.StateKey();
+
+    // The dead are left cleared: their wounds still shallow with time, which would bring every old corpse back in turn.
+    static bool Dead(Display display, in ActorView actor) =>
+        !display.World.Characters.TryResolveNext(actor.Owner, out int slot) || display.World.Characters.Cold(slot)?.Medical is not { Dead: false };
+
+    static bool Standing(Display display, in ActorView actor) =>
+        display.World.Characters.TryResolveNext(actor.Owner, out int slot)
+        && display.World.Characters.Cold(slot)?.Medical is { Dead: false, Unconscious: false, Coma: false };
 
     static long LastWound(in ActorView actor) => actor.Wound.Body.Entries.Select(entry => entry.Mark.Born).DefaultIfEmpty(0).Max();
 

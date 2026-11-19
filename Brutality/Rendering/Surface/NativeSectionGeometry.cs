@@ -408,6 +408,8 @@ internal static partial class NativeSectionGeometry
             for (int band = 0; band < 2; band++)
             {
                 int next = (i + 1) % rim.Count;
+                // A rim edge from one articulated part to another (a wrist against the trunk) stretched into a sheet once they moved apart.
+                if (normalized.FullBody && rim[i].Component >= 0 && rim[next].Component >= 0 && rim[i].Component != rim[next].Component) continue;
                 var a = At(i, band); var b = At(next, band); var c = At(i, band + 1); var d = At(next, band + 1);
                 Triangle(a, b, c); Triangle(b, d, c);
             }
@@ -440,7 +442,8 @@ internal static partial class NativeSectionGeometry
     /// <summary>
     /// The rim indices whose floor fills as one fan. A contour that joined points of two articulated parts (a wrist laid against the trunk,
     /// the jaw against the neck) fills its floor once per part, from that part's own points in order: one fan across both stretched into a
-    /// sheet after the swinging part. The rim's narrow bands stay whole, each corner on its own bones, so the skin edge does not part from it.
+    /// sheet after the swinging part. The rim's narrow bands stay on each part's own skin edge, each corner on its own bones; only an edge
+    /// between two parts is left out.
     /// </summary>
     static IEnumerable<int[]> FloorParts(List<Point> rim)
     {

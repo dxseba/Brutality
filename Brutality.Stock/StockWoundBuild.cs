@@ -249,7 +249,10 @@ internal static class StockWoundBuild
         foreach (var part in looseHead.Parts)
         {
             cancellation.ThrowIfCancellationRequested();
-            if (part.Mode != AttachMode.SharedSkeleton || rigs.FindMesh(part.Mesh) is not { } mesh) continue;
+            // Only what the head wears goes with the falling piece. The severed look keeps every part, and the cut plane runs on through the
+            // body: a robotic arm or leg on its far side was halved and the half thrown off with the head.
+            if (part.Mode != AttachMode.SharedSkeleton || part.Slot is not (AttachSlot.Hair or AttachSlot.Beard or AttachSlot.Hat or AttachSlot.Eyes)
+                && part.Record != looseHead.Hair && part.Record != looseHead.Beard || rigs.FindMesh(part.Mesh) is not { } mesh) continue;
             try
             {
                 var original = OgreMeshReader.ReadFile(mesh);

@@ -15,13 +15,14 @@ namespace Meitou.Brutality;
 internal static class StockHeadMeshes
 {
     const string PathPrefix = "__meitou_brutality_generated__/";
-    const int MeshLimit = 216;
-    const long ByteLimit = 96L * 1024 * 1024;
+    // A wounded body is a copy of its whole mesh, about 4 MB: 96 MB held some 22 at once, so in a crowd the newest fighters got no wounds.
+    const int MeshLimit = 720;
+    const long ByteLimit = 320L * 1024 * 1024;
     // Fresh cuts get a small live reserve while older bodies are still moving. Native cache retirement keeps its hard ceiling.
-    const int ForegroundMeshLimit = 240;
-    const long ForegroundByteLimit = 112L * 1024 * 1024;
-    const int ProcessMeshLimit = 352;
-    const long ProcessByteLimit = 136L * 1024 * 1024;
+    const int ForegroundMeshLimit = 780;
+    const long ForegroundByteLimit = 352L * 1024 * 1024;
+    const int ProcessMeshLimit = 1000;
+    const long ProcessByteLimit = 448L * 1024 * 1024;
 
     enum Surface { Skin, Wound, Anatomy, Section, Bruise, Equipment, WeaponBlood, GroundWeapon }
 
@@ -128,6 +129,13 @@ internal static class StockHeadMeshes
                 return installed && retainedMeshes < MeshLimit && retainedBytes < ByteLimit &&
                     committedMeshes < ProcessMeshLimit && totalBytes < ProcessByteLimit;
         }
+    }
+
+    /// <summary>The admission counters, for the trace: live meshes and bytes, and those still held by native caches.</summary>
+    internal static string Counters()
+    {
+        lock (admission)
+            return $"live={retainedMeshes}/{MeshLimit} liveMB={retainedBytes >> 20}/{ByteLimit >> 20} committed={committedMeshes}/{ProcessMeshLimit} committedMB={totalBytes >> 20}/{ProcessByteLimit >> 20} ground={groundCommittedMeshes}";
     }
 
     internal readonly record struct Cost(int Meshes, long Bytes);

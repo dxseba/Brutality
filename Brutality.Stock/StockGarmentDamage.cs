@@ -19,6 +19,7 @@ internal sealed record GarmentDamageFrame(long Tick, IReadOnlyDictionary<Charact
 /// <summary>Visual damage belongs to the individual item. The simulation publishes only currently worn damage.</summary>
 internal sealed class StockGarmentDamage : ITickSystem
 {
+    static readonly bool trace = Environment.GetEnvironmentVariable("MEITOU_BRUTALITY_TRACE_HITS") == "1";
     const int MarkLimit = 6, FrameLimit = 32;
     sealed record Damage(long Revision, GarmentDamageMark[] Marks);
     sealed class ItemDamage { public volatile Damage? Current; }
@@ -115,8 +116,44 @@ internal sealed class StockGarmentDamage : ITickSystem
     static bool Equipped(ItemInstance item) => item.Type == FcsRecordType.Armour
         && item.Section is "head" or "shirt" or "armour" or "legs" or "boots" or "belt";
 
+    const int MendTicks = 60;
+    long lastMend = -1;
+
+    /// <summary>
+    /// The worn clothing of a living person who has healed back to full health is mended: its tears and holes go with the wounds that
+    /// made them. A part lost for good (an amputation) does not count against being whole.
+    /// </summary>
+    static void Mend(World world)
+    {
+        var table = world.Characters;
+        for (int slot = 0; slot < table.HighWater; slot++)
+        {
+            if (!table.Next[slot].Alive || table.Cold(slot) is not { Inventory: { } inventory, Medical: { Dead: false, Bleeding: <= 0 } medical }) continue;
+            bool torn = false;
+            foreach (var item in inventory.Items)
+                if (Equipped(item) && MarksOf(item) is not null) { torn = true; break; }
+            if (!torn) continue;
+            bool whole = true;
+            foreach (var part in medical.Parts)
+            {
+                if (part.Template.LimbSlot is >= 0 and <= 3 and var limb && (medical.LimbBits >> limb * 2 & 3) != 0) continue;
+                if (!float.IsFinite(part.Flesh) || !(part.MaxHp > 0) || StockHealth.Short(part.Flesh, part.MaxHp)) { whole = false; break; }
+            }
+            if (!whole) continue;
+            int mended = 0;
+            foreach (var item in inventory.Items)
+                if (Equipped(item) && damage.Remove(item)) { mended++; Interlocked.Increment(ref revision); }
+            if (mended > 0 && trace) Console.WriteLine($"Brutality stock garments mended actor={table.IdOf(slot)} items={mended}");
+        }
+    }
+
     public void SlowWorld(World world)
     {
+        if (world.Tick / MendTicks != lastMend)
+        {
+            lastMend = world.Tick / MendTicks;
+            Mend(world);
+        }
         long current = Volatile.Read(ref revision);
         var table = world.Characters;
         if (current == 0 || seenRevision == current && seenSpawns == table.Spawns && (tracksEquipment || world.Tick % 15 != 0)) return;

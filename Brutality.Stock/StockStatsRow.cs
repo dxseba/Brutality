@@ -15,6 +15,7 @@ internal sealed class StockStatsRow
     const string Stat = "brutality";
     static StockStatsRow? installed;
     readonly FieldInfo player, selectedStat, session;
+    readonly FieldInfo? resources;
     readonly PropertyInfo scale;
     readonly MethodInfo selected;
 
@@ -24,6 +25,7 @@ internal sealed class StockStatsRow
         selectedStat = StockHostParts.Field(window, "SelectedStat");
         session = AccessTools.GetDeclaredFields(ui).Single(field => field.FieldType == typeof(WorldSession));
         scale = StockHostParts.Property(ui, "UiScale");
+        resources = AccessTools.Field(ui, "UiResources");
         selected = AccessTools.Method(ui, "Selected", Type.EmptyTypes) ?? throw new MissingMethodException(ui.FullName, "Selected");
     }
 
@@ -89,28 +91,48 @@ internal sealed class StockStatsRow
         var ui = player.GetValue(window)!;
         float factor = Scale(ui), row = Math.Min(20 * factor, Math.Max(8, (left.Bounds.Height - 4 * factor) / 9));
         var progress = Progress(ui);
-        AddHelp(controls, left, factor, row);
+        var inks = Inks(ui);
+        string ink = inks.Body;
+        AddHelp(controls, left, factor, row, inks);
 
+        // The stock bar (StatsWindow.AddNextLevelBar): track, fill and frame, "Next Level:" at the left and the percent at the right, in the
+        // headings' ink.
         var bar = new UiRect(right.Bounds.X + 17 * factor, right.Bounds.Y + 8 * factor, Math.Max(0, right.Bounds.Width - 30 * factor), 12 * factor);
+        var rightClip = right.Bounds.Intersect(right.Clip ?? right.Bounds);
         var none = new Dictionary<string, string>();
-        controls.Add(new("brutality-progress-empty", "Widget", bar, "", "", "Kenshi_ProgressBarEmptySkin", true, none, Vector4.Zero, Pickable: false));
+        controls.Add(new("brutality-progress-empty", "Widget", bar, "", "", "Kenshi_ProgressBarEmptySkin", true, none, Vector4.Zero, Pickable: false, Clip: rightClip));
         if (progress.Progress01 > 0)
             controls.Add(new("brutality-progress-fill", "Widget", bar with { Width = bar.Width * progress.Progress01 }, "", "",
-                "Kenshi_ProgressBarFilledSkin", true, none, Vector4.Zero, Pickable: false));
-        string next = progress.Level >= BrutalityProgress.MaximumLevel
-            ? "Mastered" : string.Create(CultureInfo.InvariantCulture, $"Next level: {progress.Progress01:P0}");
-        Text(controls, "brutality-progress-caption", new(bar.X, bar.Y - 4 * factor, bar.Width, row), next, right.Bounds, factor);
+                "Kenshi_ProgressBarFilledSkin", true, none, Vector4.Zero, Pickable: false, Clip: rightClip));
+        controls.Add(new("brutality-progress-frame", "Widget", bar, "", "", "Kenshi_ProgressBarSkin", true, none, Vector4.Zero, Pickable: false, Clip: rightClip));
+        var barText = new UiRect(bar.X + 10 * factor, bar.Y - 4 * factor, bar.Width - 20 * factor, row);
+        bool mastered = progress.Level >= BrutalityProgress.MaximumLevel;
+        Text(controls, "brutality-progress-caption", barText, mastered ? "Mastered" : "Next Level:", right.Bounds, factor, inks.Heading, wrap: false);
+        if (!mastered)
+            Text(controls, "brutality-progress-percent", barText, ((int)(progress.Progress01 * 100)).ToString(CultureInfo.InvariantCulture) + "%",
+                right.Bounds, factor, inks.Heading, wrap: false, align: "Right Top");
 
         string chance = BrutalityPolicy.BisectionChance(progress.Level).ToString("P0", CultureInfo.InvariantCulture);
         string body = "Experience in brutal melee combat teaches precise finishing cuts.\n\nBody cleaves require a lethal, powerful slash to the "
             + "chest or stomach after armour. The weapon and attack direction must allow it.\n\nCurrent cleave chance on eligible hits: "
             + chance + ".\nAt level 100: 95%.";
         var area = new UiRect(bar.X, bar.Y + 28 * factor, bar.Width, Math.Max(0, right.Bounds.Height - 38 * factor));
-        Text(controls, "brutality-description", area, body, right.Bounds, factor);
+        Text(controls, "brutality-description", area, body, right.Bounds, factor, ink);
         return true;
     }
 
-    static void AddHelp(List<UiControl> controls, UiControl left, float factor, float row)
+    /// <summary>
+    /// The inks of the stock skill descriptions (<c>StatsWindow.AddDescriptionPanels</c>): the title's and the headings' named colours, and the
+    /// body's from the <c>Kenshi_GenericTextBoxSkin</c> template, so a UI mod's colours reach the Brutality description as they reach the others.
+    /// </summary>
+    (string Title, string Heading, string Body) Inks(object ui)
+    {
+        string body = resources?.GetValue(ui) is MyGuiResources skins ? MyGuiColours.TemplateInk(skins, "Kenshi_GenericTextBoxSkin") : "";
+        if (string.IsNullOrEmpty(body)) body = "0.48 0.40 0.32";
+        return (MyGuiColours.Named("Title", "492620"), MyGuiColours.Named("Main", "afa68b"), body);
+    }
+
+    static void AddHelp(List<UiControl> controls, UiControl left, float factor, float row, (string Title, string Heading, string Body) inks)
     {
         string[] lines =
         [
@@ -120,16 +142,19 @@ internal sealed class StockStatsRow
         for (int i = 0; i < lines.Length; i++)
         {
             var bounds = new UiRect(left.Bounds.X + 16 * factor, left.Bounds.Y + 4 * factor + row * i, left.Bounds.Width - 24 * factor, row);
-            Text(controls, $"brutality-help-{i}", bounds, lines[i], left.Bounds, factor, i == 0 ? 18 : 14);
+            // The title, the two headings (as the stock "Stats Affected" and "Ways To Train"), the rest the body's ink.
+            string ink = i == 0 ? inks.Title : i is 1 or 5 ? inks.Heading : inks.Body;
+            Text(controls, $"brutality-help-{i}", bounds, lines[i], left.Bounds, factor, ink, i == 0 ? 18 : 14);
         }
     }
 
-    static void Text(List<UiControl> controls, string name, UiRect bounds, string caption, UiRect clip, float factor, int pixels = 14)
+    static void Text(List<UiControl> controls, string name, UiRect bounds, string caption, UiRect clip, float factor, string ink, int pixels = 14,
+        bool wrap = true, string align = "Left Top")
     {
         var properties = new Dictionary<string, string>
         {
             ["FontPixels"] = Math.Max(8, (int)MathF.Round(pixels * factor)).ToString(CultureInfo.InvariantCulture),
-            ["TextColour"] = "0.48 0.40 0.32", ["TextAlign"] = "Left Top", ["WordWrap"] = "true",
+            ["TextColour"] = ink, ["TextAlign"] = align, ["WordWrap"] = wrap ? "true" : "false",
         };
         controls.Add(new(name, "TextBox", bounds, caption, "", "", true, properties, Vector4.Zero, Pickable: false, Clip: clip));
     }

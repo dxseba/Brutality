@@ -27,6 +27,7 @@ internal sealed class MasterImpactFeed
     readonly Dictionary<(CharacterId Owner, int Part), string> robotBones = new();
     readonly Dictionary<CharacterId, RobotPunch> robotPunches = [];
     readonly Random decalRandom = new(79513);
+    int landings;
 
     sealed record RobotPunch(int Part, Func<int, CutFluidContact?> Follow);
     readonly GoreEffectsSimulation scene = new(new Random(60707));
@@ -99,7 +100,12 @@ internal sealed class MasterImpactFeed
             request.BloodColour, request.Seed, mechanical, position)
         { ExplosionSeed = (uint)RobotVisualRandom.Mix(request.Seed ^ 0x544F52534FUL) };
         StockRobotDebris.BeginTorso(host, cut, time);
-        if (!mechanical && feed.OrganicEffectsEnabled(host)) StockFlyingOrgans.Torso(host, position, request.Travel, request.BloodColour, request.Seed);
+        if (!mechanical && feed.OrganicEffectsEnabled(host))
+        {
+            StockFlyingOrgans.Torso(host, position, request.Travel, request.BloodColour, request.Seed);
+            var owner = request.Victim;
+            StockStumpSpurts.Start(half => StockTorsoFragments.Contact(host, owner, half), request.BloodColour, limb: false);
+        }
         if (scene.Begin(cut, time) && feed.trace)
             Console.WriteLine($"Brutality stock torso rupture robot={mechanical} at={position}");
     }
@@ -151,6 +157,7 @@ internal sealed class MasterImpactFeed
         Func<int, CutFluidContact?> follow, double time)
     {
         if (active is not { } feed || feed.SceneForHost(host) is not { } scene || !feed.OrganicEffectsEnabled(host)) return;
+        StockStumpSpurts.Start(follow, blood, limb: true);
         if (scene.Blood.BeginLimb(request.Owner, request.Shape.LimbSlot, time, request.Travel, blood, follow) && feed.trace)
             Console.WriteLine($"Brutality stock organic limb stream owner={request.Owner} slot={request.Shape.LimbSlot}");
     }
@@ -234,6 +241,8 @@ internal sealed class MasterImpactFeed
         bool bloodEnabled = optionsField.GetValue(host) is { } options && bloodField.GetValue(options) is true;
         if (!bloodEnabled) { scene.Blood.Clear(); splinters.Clear(); }
         else if (!particlesDisabled) splinters.Advance(host, gpu, renderer, now, Ground);
+        if (bloodEnabled && !particlesDisabled) StockStumpSpurts.Advance(gpu, terrain, decalStoreField?.GetValue(gpu) as TerrainDecalStore, now);
+        else StockStumpSpurts.Clear();
         if (pending.Count == 0 && scene.Blood.Drops.Count == 0 && scene.Blood.SourceCount == 0 && scene.Blood.Streams.Count == 0 && scene.RobotSources.Count == 0 && scene.ExplosionCount == 0
             && scene.Anchors.Count == 0 && scene.Explosions.Count == 0 && tissues?.Active != true) return;
 
@@ -267,6 +276,11 @@ internal sealed class MasterImpactFeed
                 uint abgr = 0xDF000000 | Byte(impact.Colour.X) | Byte(impact.Colour.Y) << 8 | Byte(impact.Colour.Z) << 16;
                 store.Add(TerrainDecalType.Splash, impact.At, new(impact.Velocity.X, impact.Velocity.Z),
                     Math.Clamp(impact.Width * .38f, .025f, .09f), abgr, TerrainDecalStore.NewLife, decalRandom);
+                // Where a stream lands blood gathers: every third landing leaves a small pool under its splash, so a severed limb's or a cleaved
+                // body's jet leaves a few small pools along where it fell, not only spatter.
+                if (++landings % 3 == 0)
+                    store.Add(TerrainDecalType.Pool, impact.At, new(impact.Velocity.X, impact.Velocity.Z),
+                        .12f + .16f * decalRandom.NextSingle(), abgr | 0xFF000000, TerrainDecalStore.NewLife, decalRandom);
             }
         tissues?.Advance(host, session, now, scene);
 

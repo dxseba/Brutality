@@ -57,6 +57,7 @@ public sealed class BrutalityMod : IMod
         StockWetBlood.Darkness = () => settings.GroundBloodDarkness;
         StockWetBlood.Install(context);
         StockStumpSpurts.Enabled = () => settings.StumpSpurts;
+        StockStumpSpurts.Install(context);
         StockStridePrints.Enabled = () => settings.BloodRivers || settings.WetPools;
         StockStridePrints.Install(context);
         StockBowelSave.Install(context);

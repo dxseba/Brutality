@@ -55,6 +55,7 @@ public sealed class BrutalityMod : IMod
         StockWetBlood.Rivers = () => settings.BloodRivers;
         StockWetBlood.Pools = () => settings.WetPools;
         StockWetBlood.Darkness = () => settings.GroundBloodDarkness;
+        StockBloodRibbon.Reflection = () => settings.PoolReflections;
         StockWetBlood.Install(context);
         StockStumpSpurts.Enabled = () => settings.StumpSpurts;
         StockStumpSpurts.Install(context);
@@ -120,6 +121,9 @@ public sealed class BrutalityMod : IMod
 
         [Setting("Wet blood pools", Hint = "Pools of blood on the ground are drawn as a glossy, slightly see-through liquid that catches the sun, instead of flat paint.")]
         public bool WetPools { get; set; } = true;
+
+        [Setting("Blood pool reflections (%)", Hint = "How much the wet blood pools and streams mirror the sky and what stands over them, darkened and stained red as a dark liquid mirrors. 0: a dull film.", Min = 0, Max = 100, Step = 5)]
+        public int PoolReflections { get; set; } = 60;
 
         [Setting("Ground blood darkness (%)", Hint = "Darkens the blood painted on the ground (splashes, smears, drops and footprints) towards a deep red. 0: the game's own colour.", Min = 0, Max = 80, Step = 5)]
         public int GroundBloodDarkness { get; set; } = 50;

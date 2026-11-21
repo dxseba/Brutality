@@ -52,6 +52,13 @@ public sealed class BrutalityMod : IMod
             StockNativeLimbPools.Install(context);
             StockNativeHeadPools.Install(context);
         }
+        StockWetBlood.Rivers = () => settings.BloodRivers;
+        StockWetBlood.Pools = () => settings.WetPools;
+        StockWetBlood.Darkness = () => settings.GroundBloodDarkness;
+        StockWetBlood.Install(context);
+        StockStumpSpurts.Enabled = () => settings.StumpSpurts;
+        StockStridePrints.Enabled = () => settings.BloodRivers || settings.WetPools;
+        StockStridePrints.Install(context);
         StockBowelSave.Install(context);
 #if BRUTALITY_STOCK_SAVE_PROBE
         StockTorsoSaveProbe.Install(context);
@@ -106,6 +113,18 @@ public sealed class BrutalityMod : IMod
 
         [Setting("Scars", Hint = "Healed cuts and stabs leave a pale scar where they were. Off: no new scars; those already made stay.")]
         public bool Scars { get; set; } = true;
+
+        [Setting("Blood rivers", Hint = "Where a fight pools a lot of blood, a wet stream of it runs downhill and gathers in a pool where the ground levels out.")]
+        public bool BloodRivers { get; set; } = true;
+
+        [Setting("Wet blood pools", Hint = "Pools of blood on the ground are drawn as a glossy, slightly see-through liquid that catches the sun, instead of flat paint.")]
+        public bool WetPools { get; set; } = true;
+
+        [Setting("Ground blood darkness (%)", Hint = "Darkens the blood painted on the ground (splashes, smears, drops and footprints) towards a deep red. 0: the game's own colour.", Min = 0, Max = 80, Step = 5)]
+        public int GroundBloodDarkness { get; set; } = 50;
+
+        [Setting("Stump blood spurts", Hint = "A severed limb and a body cut in two spurt blood from the cut in pulses, as a neck does after a decapitation, leaving splashes and small pools where it lands.")]
+        public bool StumpSpurts { get; set; } = true;
 
         [Setting("Flying organs", Hint = "A torso cleave throws organs out of the body, each torn in two, that land with a spatter of blood.")]
         public bool FlyingOrgans { get; set; } = true;

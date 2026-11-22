@@ -12,6 +12,8 @@ internal static class StockSectionDetail
 {
     // The stock item path does not read SkinTone. Keep the marker distinct from the wet weapon marker.
     const float Marker = -6187;
+    // Organs, brain and skull insides take only the blood and grime layer.
+    const float AnatomyMarker = -6188;
     const string ShaderFlag = "bool flag(uint f, uint bit) { return (f & bit) != 0u; }";
     const string ItemGloss = "if (flag(f, 16384u) && flag(f, 1024u)) metal = cm.b;";
     const string DetailFunctions = """
@@ -68,7 +70,17 @@ internal static class StockSectionDetail
             gloss = mix(mix(0.33 + 0.20 * mottle, 0.63, fascia), mix(0.19, 0.43, marrow), bone);
             metal = 0.0;
         }
+        if (!icon && flag(f, 524288u) && m.skinTone.y > 0.0
+            && (m.skinTone.x == {{Marker.ToString("0.0", CultureInfo.InvariantCulture)}} || m.skinTone.x == {{AnatomyMarker.ToString("0.0", CultureInfo.InvariantCulture)}}))
+        {
+            // The mesh's own space in metres: the grime stays on the tissue as it moves.
+            brutalityGrime(albedo, gloss, vBind * length(vAxisX), m.skinTone.y,
+                m.skinTone.x == {{Marker.ToString("0.0", CultureInfo.InvariantCulture)}} ? 1.0 : 0.0);
+        }
         """;
+
+    /// <summary>Blood and grime on exposed insides, 0..100. Read when a cut mesh's material is made.</summary>
+    internal static Func<int> Grime = () => 70;
 
     static FieldInfo? skinTone;
     static volatile bool enabled;
@@ -103,8 +115,15 @@ internal static class StockSectionDetail
 
     internal static void Mark(object material)
     {
-        if (enabled) skinTone!.SetValue(material, new Vector3(Marker, 0, 0));
+        if (enabled) skinTone!.SetValue(material, new Vector3(Marker, GrimeAmount(), 0));
     }
+
+    internal static void MarkAnatomy(object material)
+    {
+        if (enabled && GrimeAmount() is > 0 and var amount) skinTone!.SetValue(material, new Vector3(AnatomyMarker, amount, 0));
+    }
+
+    static float GrimeAmount() => Math.Clamp(Grime(), 0, 100) / 100f;
 
     static void FragmentPostfix(ref string __result)
     {
@@ -118,7 +137,7 @@ internal static class StockSectionDetail
         int lighting = UniqueAnchor(ItemGloss);
         if (functions < 0 || lighting <= functions || source.Contains("brutalitySectionHash", StringComparison.Ordinal)) return false;
         patched = source.Insert(lighting + ItemGloss.Length, DetailLighting)
-            .Insert(functions + ShaderFlag.Length, DetailFunctions);
+            .Insert(functions + ShaderFlag.Length, DetailFunctions + Effects.TissueGrime.Functions);
         return true;
 
         int UniqueAnchor(string anchor)

@@ -495,6 +495,7 @@ internal static class StockHeadMeshes
         doubleSided?.SetValue(material, true);
         description?.SetValue(material, entry.Surface == Surface.Section ? "Brutality section" : "Brutality anatomy");
         if (entry.Surface == Surface.Section) StockSectionDetail.Mark(material);
+        if (entry.Surface == Surface.Anatomy) StockSectionDetail.MarkAnatomy(material);
         if (entry.Surface == Surface.Bruise) StockBruiseGeometry.Mark(material);
         return material;
     }

@@ -50,7 +50,7 @@ internal sealed unsafe class GoreEffectRenderer : IDisposable
     readonly IGpuContext gpu;
     readonly LegacyProgram program;
     readonly UniformHandle viewProjection, eyeUniform, kindUniform, coverageUniform, centreUniform, sunUniform;
-    readonly UniformHandle bowelSun, bowelSky, bowelGround, atmosphereParams, tissueSkinned, tissuePose;
+    readonly UniformHandle bowelSun, bowelSky, bowelGround, atmosphereParams, tissueSkinned, tissuePose, tissueGrime;
     readonly SamplerSlot imageUniform;
     readonly VertexArrayBindings attributes;
     readonly Dictionary<(AttachmentFormats, BlendState, ColorMask), GpuPipeline> pipelines = [];
@@ -81,6 +81,7 @@ internal sealed unsafe class GoreEffectRenderer : IDisposable
         bowelSun = program.Uniform("uBowelSun"); bowelSky = program.Uniform("uBowelSky"); bowelGround = program.Uniform("uBowelGround");
         atmosphereParams = program.Uniform("uAtmoParams");
         tissueSkinned = program.Uniform("uTissueSkinned");
+        tissueGrime = program.Uniform("uTissueGrime");
         tissuePose = program.Uniform("uTissuePose[0]");
         white = new(gpu, new(1, 1, [255, 255, 255, 255]), "Brutality white");
         arc = Load("robot-electric-arc.png"); spark = Load("robot-spark.png");
@@ -101,6 +102,9 @@ internal sealed unsafe class GoreEffectRenderer : IDisposable
     /// Starts decoding the effect sprites on a worker, so the renderer made at the first effect only uploads them (the electric arc alone is a
     /// 4 MB image, decoded in that frame before).
     /// </summary>
+    /// <summary>Blood and grime on the bowel, 0..100.</summary>
+    internal static Func<int> Grime = () => 70;
+
     internal static void Preload(string modFolder)
     {
         foreach (var name in Sprites) _ = Decoded(modFolder, name);
@@ -293,6 +297,7 @@ internal sealed unsafe class GoreEffectRenderer : IDisposable
             foreach (var slot in tissues.Values)
             {
                 program.Set(kindUniform, slot.Mechanical ? 9 : 8);
+                program.Set(tissueGrime, Math.Clamp(Grime(), 0, 100) / 100f);
                 program.Set(centreUniform, slot.Centre - eye);
                 program.Set(tissueSkinned, slot.Pose is null ? 0 : 1);
                 if (slot.Pose is { } pose) program.Set(tissuePose, MemoryMarshal.Cast<Matrix4x4, float>(pose.AsSpan()), 4, 4);

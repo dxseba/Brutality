@@ -19,6 +19,7 @@ internal static class GoreEffectShaders
         out vec4 vColour;
         out vec3 vWorld;
         out vec3 vNormal;
+        out vec3 vRest;
         flat out vec3 vLiquidEnds;
         void main() {
             vec3 position = aPosition;
@@ -35,6 +36,8 @@ internal static class GoreEffectShaders
                 if (dot(posedNormal, posedNormal) > 1e-12) normal = normalize(posedNormal);
             }
             vec3 p = position + uCentre;
+            // A skinned bowel keeps its grime on its rest shape; a loose one is still, so the world holds it.
+            vRest = uTissueSkinned != 0 ? aPosition : p + uEye;
             gl_Position = uViewProjection * vec4(p, 1.0);
             vUv = aUv; vColour = aColour; vWorld = p + uEye; vLiquidEnds = aLiquidEnds; vNormal = normal;
         }
@@ -46,8 +49,10 @@ internal static class GoreEffectShaders
         in vec4 vColour;
         in vec3 vWorld;
         in vec3 vNormal;
+        in vec3 vRest;
         flat in vec3 vLiquidEnds;
         uniform sampler2D uTexture;
+        uniform float uTissueGrime;
         uniform int uDischarge;
         uniform int uCoverage;
         uniform vec3 uSunDirection;
@@ -134,6 +139,7 @@ internal static class GoreEffectShaders
             return vec4(colour, clamp(core + strand * 0.85 + glow, 0.0, 1.0));
         }
 
+        """ + TissueGrime.Functions + """
         // The integrated bowel's diffuse and dielectric response. The mod pass reads the scene's
         // light and textures without pulling in the world shader's shadow, GI or lamp buffers.
         vec3 bowelLight(vec3 albedo, vec3 n, vec3 view)
@@ -196,7 +202,10 @@ internal static class GoreEffectShaders
                 }
                 vec3 n = normalize(vNormal);
                 if (!gl_FrontFacing) n = -n;
-                fragColour = vec4(bowelLight(vColour.rgb, n, normalize(uEye - vWorld)), 1.0);
+                vec3 albedo = vColour.rgb;
+                float gloss = 0.8;
+                brutalityGrime(albedo, gloss, vRest, uTissueGrime, 0.0);
+                fragColour = vec4(bowelLight(albedo, n, normalize(uEye - vWorld)), 1.0);
                 return;
             }
             vec2 uv = uDischarge == 1 ? vUv.yx : vUv;

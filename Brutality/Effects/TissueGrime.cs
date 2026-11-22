@@ -42,24 +42,24 @@ internal static class TissueGrime
             vec3 blood = hue * hue * 0.19;
 
             // Wet dark patches: broad, soft, glossy.
-            float patches = smoothstep(0.38, 0.72, brutalityGrimeFbm(p * 3.0 + 11.0)) * amount;
+            float patches = smoothstep(0.36, 0.62, brutalityGrimeFbm(p * 7.0 + 11.0)) * amount;
             albedo *= 1.0 - 0.34 * patches;
             gloss = mix(gloss, 0.62, 0.5 * patches);
 
             // Smeared fresh blood, heavier on the cut face where it pools.
-            float smearField = brutalityGrimeFbm(p * vec3(9.0, 5.0, 9.0) + 3.7);
-            float smear = smoothstep(mix(0.55, 0.44, cut), mix(0.68, 0.58, cut), smearField) * amount;
+            float smearField = brutalityGrimeFbm(p * vec3(16.0, 10.0, 16.0) + 3.7);
+            float smear = smoothstep(mix(0.47, 0.42, cut), mix(0.6, 0.56, cut), smearField) * amount;
             albedo = mix(albedo, blood * 1.7, 0.85 * smear);
             gloss = mix(gloss, 0.8, smear);
 
             // Clots: darker, matte lumps gathered inside the smears.
             float lumps = smoothstep(0.62, 0.8, brutalityGrimeNoise(p * 34.0 + 5.3));
-            float clot = lumps * smoothstep(0.42, 0.62, smearField) * amount;
+            float clot = lumps * smoothstep(0.4, 0.56, smearField) * amount;
             albedo = mix(albedo, blood * 0.42, 0.9 * clot);
             gloss = mix(gloss, 0.14, clot);
 
             // Fine spatter.
-            float spatter = smoothstep(0.83, 0.9, brutalityGrimeNoise(p * 55.0 + 17.0)) * amount * (0.55 + 0.45 * cut);
+            float spatter = smoothstep(0.83, 0.9, brutalityGrimeNoise(p * 55.0 + 17.0)) * amount * (0.75 + 0.25 * cut);
             albedo = mix(albedo, blood, 0.7 * spatter);
         }
 

@@ -22,7 +22,7 @@ namespace Meitou.Brutality;
 internal sealed class StockTorsoFragments
 {
     // Physics separately limits awake bodies; settled pieces remain visible within the mesh budget.
-    const int MaxCuts = 24, MaximumRetries = 2, MaximumGeometryJobs = 2;
+    const int MaxCuts = 48, MaximumRetries = 2, MaximumGeometryJobs = 2;
     const int TorsoLimbLabelBase = 1024;
     static StockTorsoFragments? installed;
     readonly ConditionalWeakTable<object, Display> displays = new();

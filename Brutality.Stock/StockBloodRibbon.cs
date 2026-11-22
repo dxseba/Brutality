@@ -70,6 +70,7 @@ internal sealed unsafe class StockBloodRibbon : IDisposable
         uniform vec3 uSunColour;
         uniform vec3 uAmbientSky;
         uniform vec3 uAmbientGround;
+        uniform float uReflect;   // the Blood pool reflections setting, 0..1
         void main()
         {
             float across = abs(vCoord.x);
@@ -102,10 +103,20 @@ internal sealed unsafe class StockBloodRibbon : IDisposable
                 // The film as seen from straight above it: no brighter than this from any side.
                 vec3 above = kenshiLight(albedo, n, n, gloss, vWorld, nl);
                 colour = kenshiLight(albedo, n, v, gloss, vWorld, nl);
+                // Marked to the screen-space reflections with a specular colour of its own, as a metal would be (kenshiLight's GI word: red and
+                // green in z, blue and bit 28 in w): a dielectric's 4 % left the pool all but unreflecting seen from above, as the reflection pass
+                // weighs what it mirrors by this colour; the blood's tint brings the mirrored scene back stained red, as in a dark liquid.
+                if ((giAlbedoOut.w & (63u << 10)) != 0u)
+                {
+                    vec3 spec = mix(vec3(0.04), clamp(uBloodColour * 1.6, 0.0, 1.0) * 0.75, uReflect);
+                    uvec3 sb = uvec3(sqrt(clamp(spec, 0.0, 1.0)) * 255.0 + 0.5);
+                    giAlbedoOut.z = (giAlbedoOut.z & 0xFFFFu) | (sb.r << 16) | (sb.g << 24);
+                    giAlbedoOut.w = (giAlbedoOut.w & ~(255u << 20)) | (sb.b << 20) | 268435456u;
+                }
                 // The screen-space reflections read a duller film than the sun does: at a low view they mirrored the sunlit ground over the
                 // whole pool, and it turned orange.
                 uint glossBits = 63u << 10;
-                if ((giAlbedoOut.w & glossBits) != 0u) giAlbedoOut.w = (giAlbedoOut.w & ~glossBits) | ((uint(0.6 * 62.0 + 0.5) + 1u) << 10);
+                if ((giAlbedoOut.w & glossBits) != 0u) giAlbedoOut.w = (giAlbedoOut.w & ~glossBits) | ((uint(mix(0.35, 0.95, uReflect) * 62.0 + 0.5) + 1u) << 10);
                 // Kept in the blood's hue and no brighter than from above: at a low view the sky's sheen turned it orange or purple.
                 float lum = dot(colour, vec3(0.299, 0.587, 0.114));
                 vec3 hue = albedo / max(dot(albedo, vec3(0.299, 0.587, 0.114)), 1e-4);
@@ -114,7 +125,13 @@ internal sealed unsafe class StockBloodRibbon : IDisposable
                 // The sky mirrored in the film, bent by its ripples: faint looking down, stronger edge on, as on water.
                 float sheen = pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 4.0);
                 float fres = 0.03 + 0.97 * sheen * (1.0 - clamp(dot(n, v), 0.0, 1.0));
-                colour += atmoIrradiance(reflect(-v, n)) * fres * 0.2;
+                // The sky mirrored as a dark liquid mirrors it: its own colour, darkened and stained by the red under it, so the pool reflects
+                // without turning orange or purple.
+                // Through a calmer normal than the shimmer's: the ripples' full slope broke the sky into bright bars at a low view.
+                vec3 calm = normalize(mix(vec3(0.0, 1.0, 0.0), n, 0.35));
+                vec3 mirrored = atmoIrradiance(reflect(-v, calm));
+                mirrored = mix(mirrored, dot(mirrored, vec3(0.299, 0.587, 0.114)) * hue * 0.35, 0.45) * 0.6;
+                colour += mirrored * fres * mix(0.15, 1.0, uReflect);
                 // The sun's glint, white and sharp, sparkling on the ripples.
                 vec3 hs = normalize(v + uAtmoLight.xyz);
                 colour += uAtmoSunLight * pow(max(dot(n, hs), 0.0), 300.0) * 1.2 * atmoCloudShadow(vWorld) * step(0.0, uAtmoLight.y);
@@ -130,8 +147,12 @@ internal sealed unsafe class StockBloodRibbon : IDisposable
         }
         """;
 
+    /// <summary>The "Blood pool reflections" setting, in percent.</summary>
+    internal static Func<int> Reflection = static () => 60;
+
     readonly IGpuContext gpu;
     readonly LegacyProgram program;
+    readonly UniformHandle reflectUniform;
     readonly UniformHandle viewProjection, eyeUniform, lightDir, time, bloodColour, sunColour, ambientSky, ambientGround;
     readonly VertexArrayBindings attributes;
     readonly Dictionary<AttachmentFormats, GpuPipeline> pipelines = [];
@@ -159,6 +180,7 @@ internal sealed unsafe class StockBloodRibbon : IDisposable
         viewProjection = program.Uniform("uViewProjection"); eyeUniform = program.Uniform("uEye");
         lightDir = program.Uniform("uLightDir"); time = program.Uniform("uTime"); bloodColour = program.Uniform("uBloodColour");
         sunColour = program.Uniform("uSunColour"); ambientSky = program.Uniform("uAmbientSky"); ambientGround = program.Uniform("uAmbientGround");
+        reflectUniform = program.Uniform("uReflect");
         const uint stride = BloodRibbonVertex.Size;
         attributes = new([new LegacyProgram.Attribute(default, InternalFormat.Rgb32F, stride, false), new LegacyProgram.Attribute(default, InternalFormat.Rg32F, stride, false),
             new LegacyProgram.Attribute(default, InternalFormat.Rg32F, stride, false), new LegacyProgram.Attribute(default, InternalFormat.R32F, stride, false)], default);
@@ -193,6 +215,7 @@ internal sealed unsafe class StockBloodRibbon : IDisposable
         program.ApplyGlobals();
         program.Set(viewProjection, relative); program.Set(eyeUniform, eye); program.Set(lightDir, light.SunDirection); program.Set(time, seconds);
         program.Set(sunColour, light.SunColour); program.Set(ambientSky, light.AmbientSky); program.Set(ambientGround, light.AmbientGround);
+        program.Set(reflectUniform, Math.Clamp(Reflection(), 0, 100) / 100f);
         var bindings = new GpuBufferBinding[4];
         // The strips of one colour joined into one draw (a repeated vertex at each join makes degenerate triangles between them): a big fight's
         // hundreds of pools are a few draws, not one each.

@@ -96,7 +96,7 @@ internal static class StockStumpSpurts
         float strength = s.Strength * s.Left / s.Pulses;
         s.Jitter = new Vector3(random.NextSingle() - .5f, random.NextSingle() * .5f, random.NextSingle() - .5f) * .6f;
         var dir = Direction(s);
-        s.Emitting = particles?.Burst(Spray, s.At, Turn(Vector3.UnitZ, dir), .15f + .25f * strength, .8f + .6f * strength, 1.5f, s.Recolour);
+        s.Emitting = particles is null ? null : Burst(particles, Spray, s.At, Turn(Vector3.UnitZ, dir), .15f + .25f * strength, .8f + .6f * strength, 1.5f, s.Recolour);
         if (store is null) return;
 
         // The splash out along the spray, nearer for a weaker pulse, and a small pool under it.
@@ -109,6 +109,43 @@ internal static class StockStumpSpurts
         if (s.At.Y - at.Y > 6) return;   // a stump high up (a roof, a cliff): no ground under the spray
         store.Add(TerrainDecalType.Splash, at, flat, .15f + .25f * strength, s.Colour, TerrainDecalStore.NewLife, random);
         store.Add(TerrainDecalType.Pool, at, flat, .1f + .2f * strength, s.Colour, TerrainDecalStore.NewLife, random);
+    }
+
+    static MethodInfo? burst;
+    static bool burstFound;
+
+    /// <summary>
+    /// The host's <c>ParticleRenderer.Burst</c>, called by reflection: its parameters changed between Meitou nightlies (0.22.2-nightly.20261121
+    /// added <c>scatters</c>), and a direct call bound to one of them failed on the others with a MissingMethodException at the first spurt.
+    /// The trailing parameters past the recolour take their defaults.
+    /// </summary>
+    /// <summary>Looks the host's Burst up once at start-up and logs which one was found (or that the spurts are off).</summary>
+    internal static void Install(Meitou.Modding.ModContext context)
+    {
+        Resolve();
+        context.Log(burst is null ? "Brutality stump spurts unavailable: no ParticleRenderer.Burst this mod can call"
+            : $"Brutality stump spurts initialized (Burst with {burst.GetParameters().Length} parameters)");
+    }
+
+    static void Resolve()
+    {
+        if (burstFound) return;
+        burstFound = true;
+        burst = typeof(ParticleRenderer).GetMethods(BindingFlags.Public | BindingFlags.Instance)
+            .Where(m => m.Name == "Burst" && m.GetParameters() is { Length: >= 7 } p && p[0].ParameterType == typeof(string)
+                && p[6].ParameterType == typeof(Vector3?) && p.Skip(7).All(q => q.HasDefaultValue))
+            .OrderBy(m => m.GetParameters().Length).FirstOrDefault();
+    }
+
+    static EffectUnit? Burst(ParticleRenderer particles, string system, Vector3 at, Quaternion turn, float seconds, float size, float life, Vector3? recolour)
+    {
+        Resolve();
+        if (burst is null) return null;
+        var parameters = burst.GetParameters();
+        var args = new object?[parameters.Length];
+        args[0] = system; args[1] = at; args[2] = turn; args[3] = seconds; args[4] = size; args[5] = life; args[6] = recolour;
+        for (int i = 7; i < args.Length; i++) args[i] = parameters[i].DefaultValue;
+        return burst.Invoke(particles, args) as EffectUnit;
     }
 
     static Quaternion Turn(Vector3 from, Vector3 to)

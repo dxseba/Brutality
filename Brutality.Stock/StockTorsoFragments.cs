@@ -22,12 +22,13 @@ namespace Meitou.Brutality;
 internal sealed class StockTorsoFragments
 {
     // Physics separately limits awake bodies; settled pieces remain visible within the mesh budget.
-    const int MaxCuts = 24, MaximumRetries = 2, MaximumGeometryJobs = 2;
+    const int MaxCuts = 48, MaximumRetries = 2, MaximumGeometryJobs = 2;
     const int TorsoLimbLabelBase = 1024;
     static StockTorsoFragments? installed;
     readonly ConditionalWeakTable<object, Display> displays = new();
     readonly ModContext context;
     readonly FieldInfo session, states, assets, stamp, bones, previous, attach, previousAttach, posed, seen, frozen;
+    readonly FieldInfo? viewProjection;
     readonly FieldInfo parts, attachCount, attachIndex, partBone, partOffset, buildEye, stateWorld;
     readonly bool motionHistory;
     readonly MethodInfo renderer, rigs, drawKey, lastDrawn, bonePosition, prefetch;
@@ -49,6 +50,7 @@ internal sealed class StockTorsoFragments
         public readonly HashSet<long> HiddenDormant = [];
         public readonly List<Pending> Pending = [];
         public readonly List<BrutalityPartLabel> Labels = [];
+        public Matrix4x4? View;
         public bool NeedsSharedRoom;
         public long RehydrateAfter;
         public double? PreviousTime;
@@ -110,6 +112,7 @@ internal sealed class StockTorsoFragments
     {
         this.context = context;
         session = Field(host, "Session");
+        viewProjection = AccessTools.Field(host, "ViewProjection");
         renderer = AccessTools.PropertyGetter(host, "ActiveCharacters") ?? throw new MissingMemberException("ActiveCharacters");
         rigs = AccessTools.PropertyGetter(chars, "Rigs") ?? throw new MissingMemberException("CharacterRenderer.Rigs");
         prefetch = Method(chars, "Prefetch", typeof(CharacterAppearance));
@@ -196,6 +199,7 @@ internal sealed class StockTorsoFragments
             display.Physics.Step(RagdollPhysics.StepOf(delta, (float)shown.TimeScale), display.Ground, shown.ShownTick, delta);
         }
         display.PreviousTime = time;
+        display.View = viewProjection?.GetValue(host) as Matrix4x4?;
         for (int i = display.Active.Count - 1; i >= 0; i--)
         {
             var split = display.Active[i];
@@ -695,7 +699,10 @@ internal sealed class StockTorsoFragments
             if (split.Pieces.Any(piece => !piece.Holder.IsNone) || Carried(actors, display.World, split.Owner)) continue;
             bool frozen = split.Pieces.All(piece => piece.Physics.Frozen);
             if (!frozen && (selectedFrozen || split.Pieces.Any(piece => !display.Physics.RestingNearGround(piece.Physics, display.Ground)))) continue;
-            float distance = Vector3.DistanceSquared(eye, split.Pieces[0].Physics.Pose[split.Pieces[0].Physics.Definition.Root].Position);
+            var root = split.Pieces[0].Physics.Pose[split.Pieces[0].Physics.Definition.Root].Position;
+            // A parked split is hidden until it is rebuilt: never take one the player can see, or the corpse vanishes in front of them.
+            if (OnScreen(display.View, split)) continue;
+            float distance = Vector3.DistanceSquared(eye, root);
             if (frozen == selectedFrozen && distance <= farthest) continue;
             selected = split;
             farthest = distance;
@@ -714,6 +721,19 @@ internal sealed class StockTorsoFragments
         display.DormantCuts[old.Owner] = new(old.OwnerKey, old.Cost);
         if (trace) Console.WriteLine($"Brutality stock torso parked owner={old.Owner} released={old.Cost.Meshes} meshes");
         return true;
+    }
+
+    static bool OnScreen(Matrix4x4? view, Split split)
+    {
+        if (view is not { } projection) return true;
+        foreach (var piece in split.Pieces)
+        {
+            var clip = Vector4.Transform(new Vector4(piece.Physics.Pose[piece.Physics.Definition.Root].Position, 1), projection);
+            if (!float.IsFinite(clip.LengthSquared())) return true;
+            // A margin past the edges covers the body's extent around its root and a small camera turn.
+            if (clip.W > 0 && MathF.Abs(clip.X) < 1.3f * clip.W && MathF.Abs(clip.Y) < 1.3f * clip.W) return true;
+        }
+        return false;
     }
 
     static void Release(Display display, Split split, IDictionary drawn)

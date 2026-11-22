@@ -16,13 +16,14 @@ internal static class StockHeadMeshes
 {
     const string PathPrefix = "__meitou_brutality_generated__/";
     // A wounded body is a copy of its whole mesh, about 4 MB: 96 MB held some 22 at once, so in a crowd the newest fighters got no wounds.
-    const int MeshLimit = 720;
-    const long ByteLimit = 320L * 1024 * 1024;
+    // Doubled so a slaughtered outpost (20+ bodies cut in half, some 50 meshes and 10 MB each) keeps every corpse.
+    const int MeshLimit = 1440;
+    const long ByteLimit = 640L * 1024 * 1024;
     // Fresh cuts get a small live reserve while older bodies are still moving. Native cache retirement keeps its hard ceiling.
-    const int ForegroundMeshLimit = 780;
-    const long ForegroundByteLimit = 352L * 1024 * 1024;
-    const int ProcessMeshLimit = 1000;
-    const long ProcessByteLimit = 448L * 1024 * 1024;
+    const int ForegroundMeshLimit = 1560;
+    const long ForegroundByteLimit = 704L * 1024 * 1024;
+    const int ProcessMeshLimit = 2000;
+    const long ProcessByteLimit = 896L * 1024 * 1024;
 
     enum Surface { Skin, Wound, Anatomy, Section, Bruise, Equipment, WeaponBlood, GroundWeapon }
 
@@ -495,6 +496,7 @@ internal static class StockHeadMeshes
         doubleSided?.SetValue(material, true);
         description?.SetValue(material, entry.Surface == Surface.Section ? "Brutality section" : "Brutality anatomy");
         if (entry.Surface == Surface.Section) StockSectionDetail.Mark(material);
+        if (entry.Surface == Surface.Anatomy) StockSectionDetail.MarkAnatomy(material);
         if (entry.Surface == Surface.Bruise) StockBruiseGeometry.Mark(material);
         return material;
     }

@@ -12,6 +12,8 @@
 [*]Split heads, falling brains, head bursts and punch-through holes from unarmed blows
 [*]Bolt and arrow wounds with entry and exit holes
 [*]Bleeding wounds, torn clothing, bloody weapons and race-coloured blood
+[*]Glossy wet blood pools, streams of blood running downhill and bloody footprints
+[*]Blood spurting from severed limbs and bodies cut in two
 [*]Scars on healed cuts and closed stumps on healed amputations
 [*]Ragdoll body parts you can carry, loot and keep in your save
 [*]Robots break with sparks, cables and scrap instead of flesh

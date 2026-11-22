@@ -24,8 +24,6 @@ public sealed class BrutalityMod : IMod
         context.AddSettings(settings);
         if (!settings.Enabled) return;
 
-        StockSectionDetail.Grime = () => settings.InsideGore;
-        GoreEffectRenderer.Grime = () => settings.InsideGore;
         var effects = new MasterImpactFeed(context);
         StockRobotDebris.Install(context);
         StockFlyingOrgans.Setting = () => settings.FlyingOrgans;
@@ -132,9 +130,6 @@ public sealed class BrutalityMod : IMod
 
         [Setting("Stump blood spurts", Hint = "A severed limb and a body cut in two spurt blood from the cut in pulses, as a neck does after a decapitation, leaving splashes and small pools where it lands.")]
         public bool StumpSpurts { get; set; } = true;
-
-        [Setting("Blood and grime on insides (%)", Hint = "Smeared and clotted blood, dark wet patches and spatter over cut faces, organs, guts and brains, so the insides read as torn flesh rather than a clean model. Cut faces and organs take it when they are cut; guts follow at once. 0: clean tissue.", Min = 0, Max = 100, Step = 5)]
-        public int InsideGore { get; set; } = 70;
 
         [Setting("Flying organs", Hint = "A torso cleave throws organs out of the body, each torn in two, that land with a spatter of blood.")]
         public bool FlyingOrgans { get; set; } = true;

@@ -79,8 +79,8 @@ internal static class StockSectionDetail
         }
         """;
 
-    /// <summary>Blood and grime on exposed insides, 0..100. Read when a cut mesh's material is made.</summary>
-    internal static Func<int> Grime = () => 70;
+    /// <summary>How strongly blood and grime cover exposed insides.</summary>
+    const float GrimeStrength = .7f;
 
     static FieldInfo? skinTone;
     static volatile bool enabled;
@@ -120,10 +120,10 @@ internal static class StockSectionDetail
 
     internal static void MarkAnatomy(object material)
     {
-        if (enabled && GrimeAmount() is > 0 and var amount) skinTone!.SetValue(material, new Vector3(AnatomyMarker, amount, 0));
+        if (enabled) skinTone!.SetValue(material, new Vector3(AnatomyMarker, GrimeAmount(), 0));
     }
 
-    static float GrimeAmount() => Math.Clamp(Grime(), 0, 100) / 100f;
+    static float GrimeAmount() => GrimeStrength;
 
     static void FragmentPostfix(ref string __result)
     {

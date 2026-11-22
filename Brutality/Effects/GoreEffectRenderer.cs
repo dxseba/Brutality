@@ -102,9 +102,6 @@ internal sealed unsafe class GoreEffectRenderer : IDisposable
     /// Starts decoding the effect sprites on a worker, so the renderer made at the first effect only uploads them (the electric arc alone is a
     /// 4 MB image, decoded in that frame before).
     /// </summary>
-    /// <summary>Blood and grime on the bowel, 0..100.</summary>
-    internal static Func<int> Grime = () => 70;
-
     internal static void Preload(string modFolder)
     {
         foreach (var name in Sprites) _ = Decoded(modFolder, name);
@@ -297,7 +294,7 @@ internal sealed unsafe class GoreEffectRenderer : IDisposable
             foreach (var slot in tissues.Values)
             {
                 program.Set(kindUniform, slot.Mechanical ? 9 : 8);
-                program.Set(tissueGrime, Math.Clamp(Grime(), 0, 100) / 100f);
+                program.Set(tissueGrime, .7f);
                 program.Set(centreUniform, slot.Centre - eye);
                 program.Set(tissueSkinned, slot.Pose is null ? 0 : 1);
                 if (slot.Pose is { } pose) program.Set(tissuePose, MemoryMarshal.Cast<Matrix4x4, float>(pose.AsSpan()), 4, 4);

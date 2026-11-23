@@ -490,7 +490,7 @@ internal sealed class StockWoundRules(Func<ChestHoleRule> punchSettings, Func<bo
         foreach (var (id, actor) in active)
         {
             if (!actor.Body.Snapshot().HasAny && !actor.Bruises.Snapshot().HasAny && actor.BrokenFingers == 0 && actor.BrokenToes == 0
-                && (actor.CutFingers & ~actor.HealedFingers) == 0 && (actor.CutToes & ~actor.HealedToes) == 0) continue;
+                && (actor.CutFingers & ~actor.HealedFingers) == 0 && (actor.CutToes & ~actor.HealedToes) == 0 && actor.Hole is null) continue;
             if (!world.Characters.TryResolveNext(id, out int slot)
                 || world.Characters.Cold(slot)?.Medical is not { Dead: false } medical) continue;
             bool Full(Func<BodyPartTemplate, bool> match)
@@ -514,6 +514,20 @@ internal sealed class StockWoundRules(Func<ChestHoleRule> punchSettings, Func<bo
                 8 or WoundSegments.Cheek or WoundSegments.Jaw => Full(part => part.Type == BodyPartType.Head),
                 _ => false,
             };
+            // A punch-through hole closes once the chest or stomach it went through is whole again, as the open cuts there do.
+            if (actor.Hole is { } hole && Full(part => ChestHolePolicy.RegionOf(part.StringId) == hole.Region))
+            {
+                actor.Hole = null;
+                changed = true;
+                // With scars on, a round puckered scar where the fist went in and one where it came out the back (Scar checks the setting).
+                closed.Clear();
+                var shape = new WoundShape(Aspect: .7f, Depth: 1, Kind: WoundKind.Thrust);
+                float size = Math.Clamp(hole.Radius / .08f, 1, 2.5f);
+                closed.Add(new((int)(hole.Region == ChestHoleState.Chest ? WoundRegion.Chest : WoundRegion.Abdomen), new Wound(-1, .5f, default, shape, 1, 1, 0, size)));
+                closed.Add(new((int)WoundRegion.Back, new Wound(-1, .5f, default, shape, 1, 1, 0, size)));
+                Scar(actor, closed);
+                if (trace) Console.WriteLine($"Brutality stock punch-through hole healed actor={id} region={hole.Region}");
+            }
             closed.Clear();
             if (actor.Body.ClearHealed(Healed, closed))
             {

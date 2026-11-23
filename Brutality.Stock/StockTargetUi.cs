@@ -13,6 +13,16 @@ internal static class StockTargetUi
     static FieldInfo? player, session, menu, mouse;
     static MethodInfo? buildMenu;
 
+    static object? Open(object window, string title, Vector2 at, List<(string, Action)> entries)
+    {
+        if (buildMenu is null) return null;
+        var parameters = buildMenu.GetParameters();
+        var args = new object?[parameters.Length];
+        args[0] = title; args[1] = at; args[2] = entries;
+        for (int i = 3; i < args.Length; i++) args[i] = parameters[i].DefaultValue;
+        return buildMenu.Invoke(window, args);
+    }
+
     internal static void Install(ModContext context)
     {
         if (AccessTools.TypeByName("Meitou.Game.PlayerInterface") is not { } ui
@@ -21,7 +31,12 @@ internal static class StockTargetUi
         session = AccessTools.Field(ui, "Session");
         menu = AccessTools.Field(window, "OpenMenu");
         mouse = AccessTools.Field(ui, "Mouse");
-        buildMenu = AccessTools.Method(window, "Menu", [typeof(string), typeof(Vector2), typeof(List<(string, Action)>)]);
+        // The host's menu builder by its first three parameters: 0.22.2-nightly.20261123 added an optional fourth (the offered verbs), and an exact
+        // match left the body-part menu unavailable there. Later optional parameters take their defaults (Open).
+        buildMenu = AccessTools.GetDeclaredMethods(window).Where(m => m.Name == "Menu" && m.GetParameters() is { Length: >= 3 } p
+                && p[0].ParameterType == typeof(string) && p[1].ParameterType == typeof(Vector2) && p[2].ParameterType == typeof(List<(string, Action)>)
+                && p.Skip(3).All(q => q.HasDefaultValue))
+            .OrderBy(m => m.GetParameters().Length).FirstOrDefault();
         var verbs = AccessTools.Method(window, "Verbs", [typeof(CharacterSnapshot)]);
         if (player is null || session is null || menu is null || mouse is null || buildMenu is null || verbs is null)
         { context.Log("Brutality body-part menu unavailable on this host"); return; }
@@ -72,6 +87,6 @@ internal static class StockTargetUi
                 if (parts[index].Present) Add(parts[index].Name, index, parts[index].Template);
         }
         var at = mouse?.GetValue(ui) is Vector2 cursor ? cursor : Vector2.Zero;
-        menu?.SetValue(window, buildMenu?.Invoke(window, [target.Name + " — Attack", at, entries]));
+        menu?.SetValue(window, Open(window, target.Name + " — Attack", at, entries));
     }
 }

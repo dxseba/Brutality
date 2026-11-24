@@ -43,6 +43,7 @@ internal sealed unsafe class StockBloodRibbon : IDisposable
         layout(location = 3) in float aWet;
         uniform mat4 uViewProjection;   // from the camera-relative world
         uniform vec3 uEye;
+        uniform float uPull;   // how far the film is drawn toward the eye, along its ray: over the drawn ground's relief, without floating above it
         out vec3 vWorld;
         out vec2 vCoord;
         out vec2 vFlow;
@@ -53,7 +54,8 @@ internal sealed unsafe class StockBloodRibbon : IDisposable
             vCoord = aCoord;
             vFlow = aFlow;
             vWet = aWet;
-            gl_Position = uViewProjection * vec4(aPos, 1.0);
+            float d = max(length(aPos), 1e-3);
+            gl_Position = uViewProjection * vec4(aPos * max(0.25, 1.0 - uPull / d), 1.0);
         }
         """;
 
@@ -79,7 +81,7 @@ internal sealed unsafe class StockBloodRibbon : IDisposable
             float edge = still ? 1.0 - smoothstep(rim * 0.8, rim, across) : 1.0 - smoothstep(rim * 0.55, rim, across);
             float alpha = edge * clamp(vWet, 0.0, 1.0) * 0.92;
             // A pool ends at a clean edge, a little of the ground showing through.
-            if (still) { if (edge < 0.5) discard; alpha = clamp(vWet, 0.0, 1.0) * 0.68; }
+            if (still) { if (edge < 0.5) discard; alpha = clamp(vWet, 0.0, 1.0) * 0.85; }
             if (alpha < 0.01) discard;
 
             vec2 flow = still ? vec2(0.0, 1.0) : normalize(vFlow);
@@ -152,7 +154,7 @@ internal sealed unsafe class StockBloodRibbon : IDisposable
 
     readonly IGpuContext gpu;
     readonly LegacyProgram program;
-    readonly UniformHandle reflectUniform;
+    readonly UniformHandle reflectUniform, pullUniform;
     readonly UniformHandle viewProjection, eyeUniform, lightDir, time, bloodColour, sunColour, ambientSky, ambientGround;
     readonly VertexArrayBindings attributes;
     readonly Dictionary<AttachmentFormats, GpuPipeline> pipelines = [];
@@ -180,7 +182,7 @@ internal sealed unsafe class StockBloodRibbon : IDisposable
         viewProjection = program.Uniform("uViewProjection"); eyeUniform = program.Uniform("uEye");
         lightDir = program.Uniform("uLightDir"); time = program.Uniform("uTime"); bloodColour = program.Uniform("uBloodColour");
         sunColour = program.Uniform("uSunColour"); ambientSky = program.Uniform("uAmbientSky"); ambientGround = program.Uniform("uAmbientGround");
-        reflectUniform = program.Uniform("uReflect");
+        reflectUniform = program.Uniform("uReflect"); pullUniform = program.Uniform("uPull");
         const uint stride = BloodRibbonVertex.Size;
         attributes = new([new LegacyProgram.Attribute(default, InternalFormat.Rgb32F, stride, false), new LegacyProgram.Attribute(default, InternalFormat.Rg32F, stride, false),
             new LegacyProgram.Attribute(default, InternalFormat.Rg32F, stride, false), new LegacyProgram.Attribute(default, InternalFormat.R32F, stride, false)], default);
@@ -216,6 +218,7 @@ internal sealed unsafe class StockBloodRibbon : IDisposable
         program.Set(viewProjection, relative); program.Set(eyeUniform, eye); program.Set(lightDir, light.SunDirection); program.Set(time, seconds);
         program.Set(sunColour, light.SunColour); program.Set(ambientSky, light.AmbientSky); program.Set(ambientGround, light.AmbientGround);
         program.Set(reflectUniform, Math.Clamp(Reflection(), 0, 100) / 100f);
+        program.Set(pullUniform, StockBloodRivers.Pull);
         var bindings = new GpuBufferBinding[4];
         // The strips of one colour joined into one draw (a repeated vertex at each join makes degenerate triangles between them): a big fight's
         // hundreds of pools are a few draws, not one each.

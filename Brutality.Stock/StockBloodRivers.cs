@@ -120,13 +120,16 @@ internal sealed class StockBloodRivers
     /// <summary>
     /// How far above the sampled ground the wet strip lies, in units (and the depth bias), so the drawn terrain does not show through it.
     /// </summary>
-    public const float Lift = 0.12f;
+    public const float Lift = 0.03f;
 
     /// <summary>
     /// How far above the sampled ground a wet pool's film lies, in units: a pool is wider than a stream, and the drawn ground's relief rises more
     /// within it.
     /// </summary>
-    public const float PoolLift = 0.3f;
+    public const float PoolLift = 0.03f;
+
+    /// <summary>How far the films are drawn toward the eye (<c>uPull</c>): clear of the drawn ground and its relief, with no parallax.</summary>
+    internal static float Pull => 0.3f + ReliefLift;
 
     /// <summary>
     /// How far a film must also lie over the sampled ground where the ground relief moves the drawn terrain up by its depth (<c>GroundRelief</c>,
@@ -300,7 +303,6 @@ internal sealed class StockBloodRivers
         if (WetPools && store is not null) Pools(strips, store, focus, height);
         if (!Enabled) return;
 
-        float relief = ReliefLift;
         foreach (var r in _rivers)
         {
             float wet = 1 - Math.Clamp(r.Dried / DrySeconds, 0, 1);
@@ -327,7 +329,7 @@ internal sealed class StockBloodRivers
                 for (int side = -1; side <= 1; side += 2)
                 {
                     var p = at + across * (half * side);
-                    float y = height(p.X, p.Y) + Lift + relief;
+                    float y = height(p.X, p.Y) + Lift;
                     r.Strip[i * 2 + (side + 1) / 2] = new BloodRibbonVertex(new Vector3(p.X, y, p.Y), side, along, flow, wet);
                 }
             }
@@ -343,7 +345,6 @@ internal sealed class StockBloodRivers
     /// </summary>
     void Pools(List<BloodRibbonStrip> strips, TerrainDecalStore store, Vector3 focus, Func<float, float, float> height)
     {
-        float relief = ReliefLift;
         var centre = new Vector2(focus.X, focus.Z);
         var pools = PoolsNear(store, centre, WetReach, expired: true);
         pools.Sort((a, b) => Vector2.DistanceSquared(a.At, centre).CompareTo(Vector2.DistanceSquared(b.At, centre)));
@@ -361,6 +362,30 @@ internal sealed class StockBloodRivers
             if (films.Count >= MaxWetPools) break;
             films.Add((at, radius, colour, wet));
         }
+
+        // A pool lying within a bigger one of its colour is left out: two films there stacked into a darker patch with the smaller's rim showing.
+        // Decided by the pools alone (not the camera), so a film does not come and go as the view moves.
+        var grid = new Dictionary<(int, int), List<int>>();
+        for (int i = 0; i < films.Count; i++)
+        {
+            var key = ((int)MathF.Floor(films[i].At.X / 4), (int)MathF.Floor(films[i].At.Y / 4));
+            if (!grid.TryGetValue(key, out var cell)) grid[key] = cell = [];
+            cell.Add(i);
+        }
+        bool Inside((Vector2 At, float Radius, uint Colour, float Wet) f)
+        {
+            int cx = (int)MathF.Floor(f.At.X / 4), cz = (int)MathF.Floor(f.At.Y / 4), span = 2;
+            for (int x = cx - span; x <= cx + span; x++)
+                for (int z = cz - span; z <= cz + span; z++)
+                    if (grid.TryGetValue((x, z), out var cell))
+                        foreach (int j in cell)
+                        {
+                            var g = films[j];
+                            if (g.Radius > f.Radius && g.Colour == f.Colour && Vector2.Distance(g.At, f.At) + f.Radius <= g.Radius * 1.05f) return true;
+                        }
+            return false;
+        }
+        films = films.Where(f => !Inside(f)).ToList();
 
         foreach (var (at, radius, colour, wet) in films)
         {
@@ -380,7 +405,7 @@ internal sealed class StockBloodRivers
                     {
                         float t = (k + edge) / (float)rings;
                         var p = at + dir * (rim * t);
-                        vertices[i * 2 + edge] = new BloodRibbonVertex(new Vector3(p.X, height(p.X, p.Y) + PoolLift + relief, p.Y), t, a * radius, Vector2.Zero, wet);
+                        vertices[i * 2 + edge] = new BloodRibbonVertex(new Vector3(p.X, height(p.X, p.Y) + PoolLift, p.Y), t, a * radius, Vector2.Zero, wet);
                     }
                 }
 

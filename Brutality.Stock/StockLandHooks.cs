@@ -74,7 +74,7 @@ internal static class StockLandHooks
         }
     }
 
-    static (int Part, HitDamage Damage, ArmourAbsorbed Absorbed) Land<TCover>(MedicalState medical, in MedicalContext ctx, in DamagePacket packet,
+    static (int Part, HitDamage Damage, ArmourAbsorbed Absorbed, Meitou.Data.Gameplay.Combat.ArmourType? Struck) Land<TCover>(MedicalState medical, in MedicalContext ctx, in DamagePacket packet,
         ReadOnlySpan<ArmourPiece> armour, TCover coverRoll, float toughness, bool lowStrike, bool directionSix, CombatConstants c,
         List<MedicalEvent>? events) where TCover : struct, ICoverRoll
     {

@@ -62,7 +62,9 @@ internal sealed class StockNativeLimbLabels(FieldInfo playerField, FieldInfo ses
         context.Harmony.Patch(near, postfix: new HarmonyMethod(typeof(StockNativeLimbLabels), nameof(Relocate)));
         if (AccessTools.Method(ground, "AddLabelControls") is { } controls
             && AccessTools.Field(ground, "_itemLabels")?.FieldType == typeof(List<(int, UiRect)>))
-            context.Harmony.Patch(controls, prefix: new HarmonyMethod(typeof(StockNativeLimbLabels), nameof(Fit)));
+            // Before 0.23.0 the placed labels came as a parameter; since then they are only the _itemLabels the picker also reads.
+            context.Harmony.Patch(controls, prefix: new HarmonyMethod(typeof(StockNativeLimbLabels),
+                controls.GetParameters().Any(p => p.Name == "placed") ? nameof(Fit) : nameof(FitShared)));
 #if BRUTALITY_STOCK_SAVE_PROBE
         if (LabelProbe.Enabled)
             context.Harmony.Patch(labels, prefix: new HarmonyMethod(typeof(LabelProbe), nameof(LabelProbe.UseCameraFocus)),
@@ -87,6 +89,10 @@ internal sealed class StockNativeLimbLabels(FieldInfo playerField, FieldInfo ses
     static void Fit(object __instance, List<(GroundItemSnapshot Item, float Distance, Vector2 At)> near,
         List<(int Id, UiRect Rect)> placed, List<(int Id, UiRect Rect)> ____itemLabels) =>
         installed?.FitLabels(__instance, near, placed, ____itemLabels);
+
+    static void FitShared(object __instance, List<(GroundItemSnapshot Item, float Distance, Vector2 At)> near,
+        List<(int Id, UiRect Rect)> ____itemLabels) =>
+        installed?.FitLabels(__instance, near, ____itemLabels, ____itemLabels);
 
     static Exception? Restore(object __instance, Exception? __exception, Filter? __state)
     {
@@ -139,7 +145,8 @@ internal sealed class StockNativeLimbLabels(FieldInfo playerField, FieldInfo ses
             var box = StockPartLabels.PlaceLabel(near[i].At, wide, rect.Height, w, h, occupied) ?? rect;
             occupied.Add(box);
             // The native picker and the rendered label must use the same bounds.
-            placed[i] = hitBoxes[i] = (id, box);
+            placed[i] = (id, box);
+            hitBoxes[i] = (id, box);
         }
     }
 

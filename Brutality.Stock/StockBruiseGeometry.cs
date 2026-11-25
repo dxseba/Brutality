@@ -99,6 +99,13 @@ internal static class StockBruiseGeometry
             var hide = new HarmonyMethod(typeof(StockBruiseGeometry), nameof(DepthOrMotionPostfix));
             context.Harmony.Patch(depth, postfix: hide);
             context.Harmony.Patch(motion, postfix: hide);
+            // The visibility buffer (Meitou 0.21+, on by default once the view holds many triangles, so turning the camera toward a battlefield
+            // switched it on) shades each pixel once, without blending: a bruise's, scar's or blood run's overlay came out as whole opaque
+            // triangles, pale or red slabs over the skin and clothes (Utopian, Discord). Its id pass leaves the overlays out.
+            var ids = assembly.GetType("Meitou.Game.Rendering.Characters.CharacterVisibilityShaders")?.GetMethod("IdFragment",
+                BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static, [typeof(bool)]);
+            if (ids?.Invoke(null, [false]) is string idSource && Unique(idSource, MaterialAnchor))
+                context.Harmony.Patch(ids, postfix: hide);
             skinTone = tone;
             enabled = true;
         }

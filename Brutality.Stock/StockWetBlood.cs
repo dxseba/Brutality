@@ -81,6 +81,11 @@ internal static class StockWetBlood
             context.Harmony.Patch(AccessTools.Method(typeof(TerrainDecalRenderer), "DrawChangedLayers"), prefix: new(typeof(StockWetBlood), nameof(BeforeLayers)));
             context.Harmony.Patch(AccessTools.Method(typeof(TerrainDecalRenderer), "DrawLayer"), transpiler: new(typeof(StockWetBlood), nameof(ShadeLayer)));
             context.Harmony.Patch(AccessTools.Method(typeof(TerrainDecalStore), nameof(TerrainDecalStore.Age)), prefix: new(typeof(StockWetBlood), nameof(BeforeAge)));
+            foreach (var name in new[] { nameof(TerrainDecalStore.Add), nameof(TerrainDecalStore.Bleed) })
+                context.Harmony.Patch(AccessTools.Method(typeof(TerrainDecalStore), name, name == nameof(TerrainDecalStore.Bleed)
+                    ? [typeof(long), typeof(Vector3), typeof(float), typeof(float), typeof(uint), typeof(Random)]
+                    : [typeof(TerrainDecalType), typeof(Vector3), typeof(Vector2), typeof(float), typeof(uint), typeof(float), typeof(Random)]),
+                    prefix: new(typeof(StockWetBlood), nameof(OnGround)));
             context.Log("Brutality wet blood initialized");
         }
         catch (Exception error)
@@ -114,6 +119,7 @@ internal static class StockWetBlood
             }
 
             Func<float, float, float> height = terrain.HeightAt;
+            ground = height;
             if (dt > 0) rivers.Update(store, focus, dt, height, WorldWater.Height, random);
             rivers.Strips(strips, height, store, focus);
         }
@@ -122,6 +128,21 @@ internal static class StockWetBlood
             strips.Clear();
             Log(error);
         }
+    }
+
+    /// <summary>How far under the terrain blood may land and still be the terrain's, in units (a cave or a dug-in interior lies deeper).</summary>
+    const float Underground = 3;
+
+    static Func<float, float, float>? ground;
+
+    /// <summary>
+    /// Blood landing well under the terrain (a floor inside a rock, a cave) is not the terrain's: the host's surface decals draw it there, while the
+    /// terrain store laid it on the slope above (krackatit's interior, Discord). The store is not given it.
+    /// </summary>
+    static bool OnGround(Vector3 at)
+    {
+        try { return ground is null || at.Y >= ground(at.X, at.Z) - Underground; }
+        catch { return true; }
     }
 
     static void NewWorld()

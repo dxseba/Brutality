@@ -5,7 +5,9 @@ param(
     [Parameter(Mandatory = $true)] [string] $OutputDirectory,
     [string] $AnatomyDirectory,
     [string] $GameDirectory = $env:KENSHI_PATH,
-    [string] $AssemblyPath
+    [string] $AssemblyPath,
+    # The mod's version, shown in the game's mod list (the data mod header's version): the Workshop release number.
+    [int] $ModVersion = 15
 )
 $ErrorActionPreference = 'Stop'
 $taskRepo = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
@@ -149,7 +151,7 @@ if (Test-Path -LiteralPath $taskException -PathType Leaf) {
     Copy-Item -LiteralPath $taskException -Destination (Get-ContainedPath $taskOutput 'LICENSE-EXCEPTION.md') -Force
 }
 # An empty data mod is still required by ModList.Discover. This is exactly FcsWriter.Write(new FcsFile()):
-# V17 type, 20-byte header (version + four empty strings), next-id and zero records.
+# V17 type, 20-byte header (version, here the mod's release number, + four empty strings), next-id and zero records.
 $taskDataMod = Get-ContainedPath $taskOutput 'Brutality.mod'
 $taskAuthoredMod = Join-Path $taskModSource 'Brutality.mod'
 if (Test-Path -LiteralPath $taskAuthoredMod -PathType Leaf) {
@@ -160,7 +162,7 @@ if (Test-Path -LiteralPath $taskAuthoredMod -PathType Leaf) {
     try {
         $taskDataWriter.Write([int]17)
         $taskDataWriter.Write([int]20)
-        $taskDataWriter.Write([int]1)
+        $taskDataWriter.Write([int]$ModVersion)
         for ($i = 0; $i -lt 6; $i++) { $taskDataWriter.Write([int]0) }
         $taskDataWriter.Flush()
         [IO.File]::WriteAllBytes($taskDataMod, $taskDataStream.ToArray())

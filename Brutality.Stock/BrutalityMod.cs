@@ -54,6 +54,7 @@ public sealed class BrutalityMod : IMod
         }
         StockWetBlood.Rivers = () => settings.BloodRivers;
         StockWetBlood.Pools = () => settings.WetPools;
+        StockWetBlood.Shown = () => settings.BloodPools;
         StockWetBlood.Darkness = () => settings.GroundBloodDarkness;
         StockBloodRibbon.Reflection = () => settings.PoolReflections;
         StockWetBlood.Install(context);
@@ -118,6 +119,9 @@ public sealed class BrutalityMod : IMod
 
         [Setting("Blood rivers", Hint = "Where a fight pools a lot of blood, a wet stream of it runs downhill and gathers in a pool where the ground levels out.")]
         public bool BloodRivers { get; set; } = true;
+
+        [Setting("Blood pools", Hint = "Off: no pools of blood on the ground at all, wet or flat; the splashes, smears and drops stay (as with a blood retexture mod).")]
+        public bool BloodPools { get; set; } = true;
 
         [Setting("Wet blood pools", Hint = "Pools of blood on the ground are drawn as a glossy, slightly see-through liquid that catches the sun, instead of flat paint.")]
         public bool WetPools { get; set; } = true;

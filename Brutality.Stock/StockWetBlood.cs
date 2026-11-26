@@ -26,7 +26,7 @@ namespace Meitou.Brutality;
 internal static class StockWetBlood
 {
     /// <summary>The settings: streams of blood run downhill; pools are drawn wet.</summary>
-    internal static Func<bool> Rivers = static () => false, Pools = static () => false;
+    internal static Func<bool> Rivers = static () => false, Pools = static () => false, Shown = static () => true;
 
     /// <summary>How far round the camera's focus run-out pools are kept with the wet pools on, in units.</summary>
     const float KeptReach = 250;
@@ -43,7 +43,7 @@ internal static class StockWetBlood
     static PropertyInfo? sceneJittered;
     static long lastTick = -1;
     static Vector3 focus;
-    static bool poolsHidden;
+    static bool poolsHidden, hideAll;
     static uint[]? hiddenPools, savedPools;
 
     internal static void Install(ModContext context)
@@ -101,7 +101,8 @@ internal static class StockWetBlood
         try
         {
             StockBloodRivers.Enabled = Rivers();
-            StockBloodRivers.WetPools = Pools();
+            StockBloodRivers.WetPools = Pools() && Shown();
+            hideAll = !Shown();
             var host = hostOfBlood!.GetValue(__instance);
             var gpu = host is null ? null : hostGpu!.GetValue(host);
             if (gpu is null || gpuTerrain!.GetValue(gpu) is not TerrainRenderer terrain || decalStore!.GetValue(__instance) is not TerrainDecalStore store)
@@ -184,7 +185,7 @@ internal static class StockWetBlood
     /// <summary>Pools shown or hidden: every painted layer is drawn again.</summary>
     static void BeforeLayers(TerrainDecalRenderer __instance)
     {
-        bool hide = StockBloodRivers.WetPools;
+        bool hide = StockBloodRivers.WetPools || hideAll;
         float wanted = 1 - Math.Clamp(Darkness(), 0, 90) / 100f;
         if (hide == poolsHidden && wanted == shade) return;
         poolsHidden = hide;
@@ -196,7 +197,7 @@ internal static class StockWetBlood
     /// <summary>The store's pools left out of the painted layer (their sprites read as unknown), the films drawn in their place.</summary>
     static void BeforeLayer(TerrainDecalRenderer __instance)
     {
-        if (!StockBloodRivers.WetPools || spriteIndex!.GetValue(__instance) is not uint[][] indices) return;
+        if (!(StockBloodRivers.WetPools || hideAll) || spriteIndex!.GetValue(__instance) is not uint[][] indices) return;
         int pool = (int)TerrainDecalType.Pool;
         if (pool >= indices.Length) return;
         savedPools = indices[pool];

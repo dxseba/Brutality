@@ -7,7 +7,7 @@ param(
     [string] $GameDirectory = $env:KENSHI_PATH,
     [string] $AssemblyPath,
     # The mod's version, shown in the game's mod list (the data mod header's version): the Workshop release number.
-    [int] $ModVersion = 16
+    [int] $ModVersion = 17
 )
 $ErrorActionPreference = 'Stop'
 $taskRepo = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))

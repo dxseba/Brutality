@@ -28,6 +28,10 @@ internal static class StockBruiseGeometry
         ("fragColour = vec4(colour, pc.seeThrough == 2u ? opacity : 1.0);", "(pc.seeThrough == 2u ? opacity : 1.0) * bruiseOpacity"),
     ];
     const string MaterialAnchor = "CharMaterial m = materials.items[vMaterial];";
+    // The see-through pass (pc.seeThrough 2: after the opaque scene, blended, in both of Meitou's ways of drawing characters) keeps only glass;
+    // the overlays are drawn there instead of in the main pass (1), so they blend in the visibility buffer's frames too.
+    const string SeeThroughAnchor = "if (pc.seeThrough == 2u && !glass) DISCARD;";
+    const string SeeThroughOverlay = "if (pc.seeThrough == 2u && !glass && m.skinTone.x != -6191.0) DISCARD; if (pc.seeThrough == 1u && m.skinTone.x == -6191.0) DISCARD;";
     const string BruiseShading = """
 
         if (!icon && flag(f, 524288u) && m.skinTone.x == -6191.0)
@@ -49,7 +53,8 @@ internal static class StockBruiseGeometry
         AlphaSrc: BlendingFactor.One, AlphaDst: BlendingFactor.OneMinusSrcAlpha);
     static readonly ConditionalWeakTable<object, object> bruiseParts = new();
     static readonly object bruisePart = new();
-    static FieldInfo? skinTone;
+    static FieldInfo? skinTone, seeThrough;
+    static bool blended;
     static FieldInfo? batchPart;
     static PropertyInfo? loadedGpu, gpuParts;
     static volatile bool enabled;
@@ -74,6 +79,7 @@ internal static class StockBruiseGeometry
             var renderer = assembly.GetType("Meitou.Game.Rendering.Characters.CharacterRenderer", throwOnError: true)!;
             var content = assembly.GetType("Meitou.Game.Rendering.Characters.CharacterContent", throwOnError: true)!;
             var tone = AccessTools.Field(material, "SkinTone");
+            seeThrough = AccessTools.Field(material, "SeeThrough") is { } field && field.FieldType == typeof(bool) ? field : null;
             var fragment = AccessTools.Method(shaders, "Fragment", [typeof(bool)]);
             var depth = AccessTools.Method(shaders, "DepthFragment", []);
             var motion = AccessTools.Method(shaders, "MotionFragment", []);
@@ -107,6 +113,7 @@ internal static class StockBruiseGeometry
             if (ids?.Invoke(null, [false]) is string idSource && Unique(idSource, MaterialAnchor))
                 context.Harmony.Patch(ids, postfix: hide);
             skinTone = tone;
+            blended = seeThrough is not null && Unique(early, SeeThroughAnchor) && Unique(late, SeeThroughAnchor);
             enabled = true;
         }
         catch (Exception error)
@@ -117,7 +124,10 @@ internal static class StockBruiseGeometry
 
     internal static void Mark(object material)
     {
-        if (enabled) skinTone!.SetValue(material, new Vector3(Marker, 0, 0));
+        if (!enabled) return;
+        skinTone!.SetValue(material, new Vector3(Marker, 0, 0));
+        // Held for the see-through pass (CharacterRenderer.DrawSeeThrough), which draws the main view's marked batches again, blended.
+        if (blended) seeThrough!.SetValue(material, true);
     }
 
     internal static void MarkLoadedMesh(object loaded)
@@ -162,6 +172,7 @@ internal static class StockBruiseGeometry
         __result = __result.Insert(index, BruiseShading)
             .Replace(OpacityScope, OpacityScope + "\n            float bruiseOpacity = 1.0;", StringComparison.Ordinal)
             .Replace(AlphaAnchorIn(__result).Anchor, $"fragColour = vec4(colour, {AlphaAnchorIn(__result).Alpha});", StringComparison.Ordinal);
+        if (blended) __result = __result.Replace(SeeThroughAnchor, SeeThroughOverlay, StringComparison.Ordinal);
     }
 
     static void DepthOrMotionPostfix(ref string __result)

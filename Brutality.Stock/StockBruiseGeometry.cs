@@ -83,7 +83,8 @@ internal static class StockBruiseGeometry
             var fragment = AccessTools.Method(shaders, "Fragment", [typeof(bool)]);
             var depth = AccessTools.Method(shaders, "DepthFragment", []);
             var motion = AccessTools.Method(shaders, "MotionFragment", []);
-            var draws = AccessTools.Method(renderer, "RecordDraws");
+            // 0.24 builds each pass's draws in Job(...), which RecordDraws calls for the prepass and the pass; older builds in RecordDraws.
+            var draws = AccessTools.Method(renderer, "Job") ?? AccessTools.Method(renderer, "RecordDraws");
             var batch = renderer.GetNestedType("Batch", BindingFlags.NonPublic);
             var loaded = content.GetNestedType("LoadedMesh", BindingFlags.NonPublic);
             batchPart = batch is null ? null : AccessTools.Field(batch, "Part");
@@ -112,6 +113,11 @@ internal static class StockBruiseGeometry
                 BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static, [typeof(bool)]);
             if (ids?.Invoke(null, [false]) is string idSource && Unique(idSource, MaterialAnchor))
                 context.Harmony.Patch(ids, postfix: hide);
+            // 0.24's depth prepass (CharacterPrepass, ahead of the shaded pass's equal depth test): an overlay's depth written there hid
+            // the skin under it.
+            var prepass = AccessTools.Method(shaders, "PrepassFragment", []);
+            if (prepass?.Invoke(null, null) is string prepassSource && Unique(prepassSource, MaterialAnchor))
+                context.Harmony.Patch(prepass, postfix: hide);
             skinTone = tone;
             blended = seeThrough is not null && Unique(early, SeeThroughAnchor) && Unique(late, SeeThroughAnchor);
             enabled = true;

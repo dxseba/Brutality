@@ -129,7 +129,7 @@ if (-not $taskConfirmed) {
 }
 
 $taskModSource = Join-Path $taskRepo 'Brutality.Stock'
-foreach ($name in @('meitou.json', 'README.md')) {
+foreach ($name in @('meitou.json', 'README.md', 'wounds.glsl')) {
     $source = Join-Path $taskModSource $name
     if (Test-Path -LiteralPath $source -PathType Leaf) { Copy-Item -LiteralPath $source -Destination (Get-ContainedPath $taskOutput $name) -Force }
 }

@@ -57,7 +57,35 @@ internal static class StockBruiseGeometry
     static bool blended;
     static FieldInfo? batchPart;
     static PropertyInfo? loadedGpu, gpuParts;
-    static volatile bool enabled;
+    static volatile bool enabled, hooked;
+
+    /// <summary>
+    /// The overlays through Meitou's character surface hook (<c>ModContext.CharacterSurface</c>, declared by <c>characterSurface</c> in
+    /// meitou.json, its GLSL in wounds.glsl): Meitou routes the marked parts to its blended pass and leaves them out of its depth passes, so no
+    /// shader text or draw code of the game is patched. Looked up by reflection: a Meitou without the hook keeps the patches below.
+    /// </summary>
+    static bool UseSurfaceHook(ModContext context)
+    {
+        try
+        {
+            if (typeof(ModContext).GetProperty("CharacterSurface")?.GetValue(context) is not { } surface
+                || surface.GetType().GetMethod("Mark") is not { } mark || mark.GetParameters() is not [{ } applies, ..]) return false;
+            var ask = applies.ParameterType.GetGenericArguments()[0];
+            var path = ask.GetProperty("MeshPath") ?? throw new MissingMemberException(ask.Name, "MeshPath");
+            var parameter = System.Linq.Expressions.Expression.Parameter(ask, "ask");
+            var body = System.Linq.Expressions.Expression.Call(typeof(StockHeadMeshes).GetMethod(nameof(StockHeadMeshes.IsBruise), BindingFlags.Static | BindingFlags.NonPublic)!,
+                System.Linq.Expressions.Expression.Property(parameter, path));
+            var predicate = System.Linq.Expressions.Expression.Lambda(applies.ParameterType, body, parameter).Compile();
+            object?[] args = [predicate, .. mark.GetParameters().Skip(1).Select(p => p.Name == "overlay" ? true : p.DefaultValue)];
+            mark.Invoke(surface, args);
+            return true;
+        }
+        catch (Exception error)
+        {
+            context.Log($"Brutality character surface hook unavailable: {error.GetBaseException().Message}");
+            return false;
+        }
+    }
 
     readonly record struct SkinTriangle(Vertex A, Vertex B, Vertex C, int Group)
     {
@@ -71,6 +99,12 @@ internal static class StockBruiseGeometry
     {
         // The tissue code in vertex alpha reaches the fragment stage only through the restored vertex colour.
         if (enabled || !StockVertexColour.Install(context)) return;
+        if (UseSurfaceHook(context))
+        {
+            enabled = hooked = true;
+            context.Log("Brutality wound overlays drawn through Meitou's character surface hook");
+            return;
+        }
         try
         {
             var assembly = typeof(Model).Assembly;
@@ -130,7 +164,7 @@ internal static class StockBruiseGeometry
 
     internal static void Mark(object material)
     {
-        if (!enabled) return;
+        if (!enabled || hooked) return;
         skinTone!.SetValue(material, new Vector3(Marker, 0, 0));
         // Held for the see-through pass (CharacterRenderer.DrawSeeThrough), which draws the main view's marked batches again, blended.
         if (blended) seeThrough!.SetValue(material, true);
@@ -138,7 +172,7 @@ internal static class StockBruiseGeometry
 
     internal static void MarkLoadedMesh(object loaded)
     {
-        if (!enabled || loadedGpu?.GetValue(loaded) is not { } mesh || gpuParts?.GetValue(mesh) is not IEnumerable parts) return;
+        if (!enabled || hooked || loadedGpu?.GetValue(loaded) is not { } mesh || gpuParts?.GetValue(mesh) is not IEnumerable parts) return;
         foreach (var part in parts)
             if (part is not null) bruiseParts.GetValue(part, static _ => bruisePart);
     }

@@ -55,7 +55,10 @@ internal static class StockLimbSave
         {
             var writer = typeof(SaveCapture).GetMethods(BindingFlags.Static | BindingFlags.NonPublic)
                 .Single(method => method.Name == "WriteCharacter" && method.GetParameters().Any(parameter => parameter.ParameterType == typeof(CharacterCold)));
-            var ground = AccessTools.Method(typeof(GroundItemSave), nameof(GroundItemSave.Write));
+            // 0.24 added an overload with the poses, which the old one calls: the fullest is the one every save goes through.
+            var ground = typeof(GroundItemSave).GetMethods(BindingFlags.Static | BindingFlags.Public)
+                .Where(method => method.Name == nameof(GroundItemSave.Write)).MaxBy(method => method.GetParameters().Length)
+                ?? throw new MissingMethodException(nameof(GroundItemSave), nameof(GroundItemSave.Write));
             var items = AccessTools.Method(typeof(SavedKit), "FromItem", [typeof(ItemInstance), typeof(string)]);
             context.Harmony.Patch(writer, postfix: Patch(nameof(WrittenActor)));
             context.Harmony.Patch(ground, prefix: Patch(nameof(BeforeGround)), postfix: Patch(nameof(WrittenGround)), finalizer: Patch(nameof(AfterGround)));

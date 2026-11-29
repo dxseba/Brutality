@@ -1,6 +1,6 @@
 [h1]BRUTALITY - gore and dismemberment for MeitouClient[/h1]
 
-[b]Requires [url=https://github.com/VlcekM/MeitouClient]MeitouClient[/url][/b], the open-source Kenshi engine ([b]latest release, 0.23.0 or newer[/b]; always update MeitouClient before reporting a problem). This is a code mod: the original Kenshi executable will not load it.
+[b]Requires [url=https://github.com/VlcekM/MeitouClient]MeitouClient[/url][/b], the open-source Kenshi engine ([b]latest version, 0.24.3 or newer[/b]; always update MeitouClient before reporting a problem). This is a code mod: the original Kenshi executable will not load it.
 [b]Mature content:[/b] graphic violence and gore.
 
 [b]Want all the gore right away?[/b] Turn on [b]Gore without progression[/b] in [i]Settings > Mod settings > Brutality[/i]. Otherwise gore unlocks as your fighters level the new [b]Brutality[/b] combat skill.

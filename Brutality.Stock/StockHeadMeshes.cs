@@ -469,6 +469,8 @@ internal static class StockHeadMeshes
 
     static string MeshPath(long id) => FormattableString.Invariant($"{PathPrefix}{id}.mesh");
     static bool IsSynthetic(string path) => path.StartsWith(PathPrefix, StringComparison.OrdinalIgnoreCase);
+    /// <summary>A generated bruise, scar or blood-run overlay mesh (the "skin bruise" surface).</summary>
+    internal static bool IsBruise(string path) => IsSynthetic(path) && meshes.TryGetValue(path, out var entry) && entry.Surface == Surface.Bruise;
     internal static bool IsTissue(string path) => IsSynthetic(path) && meshes.TryGetValue(path, out var entry)
         && entry.Surface is Surface.Wound or Surface.Anatomy or Surface.Section or Surface.Bruise;
 

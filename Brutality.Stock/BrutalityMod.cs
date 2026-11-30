@@ -25,6 +25,7 @@ public sealed class BrutalityMod : IMod
         if (!settings.Enabled) return;
 
         var effects = new MasterImpactFeed(context);
+        StockAnimalDamageTest.Install(context);
         StockRobotDebris.Install(context);
         StockFlyingOrgans.Setting = () => settings.FlyingOrgans;
         StockFlyingOrgans.Install(context);
@@ -68,7 +69,8 @@ public sealed class BrutalityMod : IMod
         StockSandboxCombatProbe.Install(context);
 #endif
         StockSaveMigration.Install(context);
-        StockProgression.Unrestricted = () => settings.GoreWithoutProgression;
+        bool testMaximum = Environment.GetEnvironmentVariable("MEITOU_BRUTALITY_TEST_MAX_LEVEL") == "1";
+        StockProgression.Unrestricted = () => testMaximum || settings.GoreWithoutProgression;
         StockProgression.Install(context, () => settings.HudButton);
         StockSandboxProfile.Install(context, settings.DeveloperTools);
         if (settings.DeveloperTools) StockDebugPreview.Install(context);

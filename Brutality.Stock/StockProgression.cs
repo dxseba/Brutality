@@ -149,7 +149,7 @@ internal sealed class StockProgression(GameConstants constants, BodyOptions opti
         Hand? key = owner.Save is { Source.Handle.IsNull: false } saved ? saved.Source.Handle : null;
         if (key is { } known && durable.TryGetValue(known, out var remembered)) return remembered;
         var progress = !owner.IsPlayer && (world.Player.Faction < 0 || owner.Faction != world.Player.Faction)
-            && owner.Fighter is not { IsAnimal: true } && owner.Stats is { } stats
+            && owner.Stats is { } stats
             ? BrutalityProgress.FromCombat(stats) : new BrutalityProgress();
         var actor = new Actor(progress, key);
         if (key is { } existing) durable[existing] = actor;

@@ -152,7 +152,7 @@ internal static class StockLimbRules
         if (__instance.Dead || ctx.Options.Dismemberment < Dismemberment.Rare || !ctx.HasStats || ctx.ExemptFromWear
             || !__instance.HasStatsObject || hit.Cut < PairedLimbPolicy.MinimumCut
             || contact.Direction is not (2 or 3 or 9)
-            || table.Cold(contact.Attacker.Slot)?.Fighter is not { IsAnimal: false } source
+            || table.Cold(contact.Attacker.Slot)?.Fighter is not { } source
             || __instance.LimbPart(slot ^ 1) is not { Limb: LimbState.Original or LimbState.Crushed, Template.Severance: true } other
             || other.Template.Type != __instance.Parts[part].Template.Type) return;
         float level = StockProgression.For(contact.World)?.GoreLevelFor(contact.World, contact.Attacker) ?? 0;

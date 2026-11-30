@@ -125,7 +125,7 @@ internal static class StockHeadGate
         contact.Part = part;
         var world = contact.World;
         var table = world.Characters;
-        if (table.Cold(contact.Attacker.Slot)?.Fighter is not { IsAnimal: false } fighter
+        if (table.Cold(contact.Attacker.Slot)?.Fighter is not { } fighter
             || table.Cold(contact.Victim.Slot) is not { Fighter.IsAnimal: false, Race: { } race }
             || StockProgression.For(world) is not { } progression) return;
 
@@ -135,7 +135,7 @@ internal static class StockHeadGate
         var victim = table.Previous[contact.Victim.Slot];
         var travel = victim.Position - table.Previous[contact.Attacker.Slot].Position;
         HeadCutState? cut;
-        if (fighter.Unarmed)
+        if (fighter.Unarmed && !fighter.IsAnimal)
             cut = !race.IsRobot && contact.Source == CombatHitSource.Melee ? HeadCutPolicy.MartialArtsBurst(level, hit, struck.MaxHp, seed) : null;
         else
         {

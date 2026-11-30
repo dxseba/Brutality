@@ -1,6 +1,6 @@
 {
   "id": "dxseba.brutality.stock",
-  "version": "20.0.0",
+  "version": "21.0.0",
   "apiVersion": 1,
   "assemblies": ["Brutality.dll"],
   "entry": "Meitou.Brutality.BrutalityMod",

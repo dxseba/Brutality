@@ -57,8 +57,9 @@ internal static class StockTorsoRules
         if (level < BrutalityPolicy.BisectionLevel || hit.Source != CombatHitSource.Melee || !hit.VictimWasAlive
             || hit.CutDirection is not (1 or 2 or 3 or 7 or 9) || hit.Damage.Cut < TorsoBisectionPolicy.MinimumCut
             || !world.Characters.TryResolveNext(hit.Attacker, out int attacker)
-            || world.Characters.Cold(attacker)?.Fighter is not { IsAnimal: false, Unarmed: false, Weapon: { } weapon }
-            || weapon.Data.SkillCategory == (int)WeaponCategory.Blunt
+            || world.Characters.Cold(attacker)?.Fighter is not { Weapon: { } weapon } fighter
+            || (fighter.IsAnimal ? CombatWoundMechanisms.Classify(fighter, new DamagePacket(hit.Damage.Cut, hit.Damage.Blunt, hit.Damage.Pierce, 0, 1, 0), hit.CutDirection) != CombatWoundMechanism.Slash
+                : fighter.Unarmed || weapon.Data.SkillCategory == (int)WeaponCategory.Blunt)
             || !world.Characters.TryResolveNext(hit.Victim, out int victim)
             || world.Characters.Cold(victim) is not { Race: { } race, Fighter.IsAnimal: false, Medical: { Dead: true } medical }
             || (uint)hit.Part >= (uint)medical.Parts.Count || !StockTrainingHook.TryGetTorsoMaximum(world, hit, out float maximum))

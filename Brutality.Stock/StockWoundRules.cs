@@ -310,7 +310,7 @@ internal sealed class StockWoundRules(Func<ChestHoleRule> punchSettings, Func<bo
         var placement = HeadWoundPlacementPolicy.Estimate(new(hit.Travel.X, hit.Travel.Z), hit.VictimYaw, hit.CutDirection, force, seed);
         int profile = (hit.CutDirection switch { 1 or 4 or 5 or 7 => 2, 2 => 1, _ => 0 }) + (placement is null && force >= 35 ? 3 : 0);
         var wound = BrutalityHeadPolicy.Apply(actor.Head, level, force, requested, mechanism, profile, placement);
-        if (wound == actor.Head) return;
+        if (wound == actor.Head || !SevereHeadSetting()) return;
         actor.Head = wound;
         state.changed = true;
         if (trace && wound.Kind != SevereHeadWoundKind.None)
@@ -461,7 +461,9 @@ internal sealed class StockWoundRules(Func<ChestHoleRule> punchSettings, Func<bo
             StockLimbRules.UpdateHealed(world, ScarSetting);
         }
         if (!changed) return;
-        var views = active.ToDictionary(pair => pair.Key, pair => pair.Value.Snapshot());
+        bool severeHead = SevereHeadSetting();
+        var views = active.ToDictionary(pair => pair.Key,
+            pair => pair.Value.Snapshot() is var view && severeHead ? view : view with { Head = new(0) });
         foreach (var id in views.Where(pair => !pair.Value.HasVisual)
             .Select(pair => pair.Key).ToArray())
             views.Remove(id);
@@ -477,6 +479,9 @@ internal sealed class StockWoundRules(Func<ChestHoleRule> punchSettings, Func<bo
     /// <summary>The "Scars" setting: healed cuts and stabs leave a scar.</summary>
     internal static Func<bool> ScarSetting = () => true;
 
+    /// <summary>The "Severe head wounds" setting: off, none are made and those already made are not drawn.</summary>
+    internal static Func<bool> SevereHeadSetting = () => true;
+
     void Scar(Actor actor, List<BodyWoundEntry> healed)
     {
         if (healed.Count == 0 || !ScarSetting()) return;
@@ -490,7 +495,8 @@ internal sealed class StockWoundRules(Func<ChestHoleRule> punchSettings, Func<bo
         foreach (var (id, actor) in active)
         {
             if (!actor.Body.Snapshot().HasAny && !actor.Bruises.Snapshot().HasAny && actor.BrokenFingers == 0 && actor.BrokenToes == 0
-                && (actor.CutFingers & ~actor.HealedFingers) == 0 && (actor.CutToes & ~actor.HealedToes) == 0 && actor.Hole is null) continue;
+                && (actor.CutFingers & ~actor.HealedFingers) == 0 && (actor.CutToes & ~actor.HealedToes) == 0 && actor.Hole is null
+                && actor.Head.Kind == SevereHeadWoundKind.None) continue;
             if (!world.Characters.TryResolveNext(id, out int slot)
                 || world.Characters.Cold(slot)?.Medical is not { Dead: false } medical) continue;
             bool Full(Func<BodyPartTemplate, bool> match)
@@ -527,6 +533,13 @@ internal sealed class StockWoundRules(Func<ChestHoleRule> punchSettings, Func<bo
                 closed.Add(new((int)WoundRegion.Back, new Wound(-1, .5f, default, shape, 1, 1, 0, size)));
                 Scar(actor, closed);
                 if (trace) Console.WriteLine($"Brutality stock punch-through hole healed actor={id} region={hole.Region}");
+            }
+            // A lost jaw, torn scalp or broken skull mends once the head is whole again.
+            if (actor.Head.Kind != SevereHeadWoundKind.None && Healed(8))
+            {
+                actor.Head = new(0);
+                changed = true;
+                if (trace) Console.WriteLine($"Brutality stock severe head wound healed actor={id}");
             }
             closed.Clear();
             if (actor.Body.ClearHealed(Healed, closed))

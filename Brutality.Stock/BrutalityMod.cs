@@ -47,6 +47,7 @@ public sealed class BrutalityMod : IMod
         StockTargetHooks.Install(context);
         StockWoundPresentation.BleedingSetting = () => settings.WoundBleeding;
         StockWoundRules.ScarSetting = () => settings.Scars;
+        StockWoundRules.SevereHeadSetting = () => settings.SevereHeadWounds;
         StockWoundRules.Install(context, () => settings.ChestHoleRule, () => settings.CutDigits);
         if (StockDetachedPools.Install(context))
         {
@@ -118,6 +119,9 @@ public sealed class BrutalityMod : IMod
 
         [Setting("Scars", Hint = "Healed cuts and stabs leave a pale scar where they were. Off: no new scars; those already made stay.")]
         public bool Scars { get; set; } = true;
+
+        [Setting("Severe head wounds", Hint = "A heavy blow to the head can take off the jaw, tear the scalp or break the skull; they mend when the head heals. Off: none are made and those already made are hidden (they come back if it is turned on again).")]
+        public bool SevereHeadWounds { get; set; } = true;
 
         [Setting("Blood rivers", Hint = "Where a fight pools a lot of blood, a wet stream of it runs downhill and gathers in a pool where the ground levels out.")]
         public bool BloodRivers { get; set; } = true;

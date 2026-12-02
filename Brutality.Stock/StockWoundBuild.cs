@@ -83,10 +83,13 @@ internal static class StockWoundBuild
                 if (exposed.HasTriangles) tissue.Add((exposed.RemovedSurface ? exposed.Skin : relief, "wound relief"));
             }
         }
-        if (severe?.Relief is { } headRelief) tissue.Add((headRelief, "fracture surface"));
+        if (severe?.Relief is { } headRelief)
+            tissue.Add((headRelief, view.Head.Kind == SevereHeadWoundKind.JawLost ? "jaw cavity" : "fracture surface"));
         if (punch is not null) tissue.Add((punch.Lining, "punch-through lining"));
         if (severe is not null && view.Head.Kind == SevereHeadWoundKind.BrokenSkull)
             AddSkullInterior(folder, body, look, rig, severe, tissue, cancellation);
+        if (severe is not null && view.Head is { Kind: SevereHeadWoundKind.JawLost, Healed: false })
+            AddJawInterior(folder, body, look, rig, severe, tissue, cancellation);
 
         cancellation.ThrowIfCancellationRequested();
         var volumes = new List<CutVolume>(ordinary.Skin);
@@ -113,6 +116,8 @@ internal static class StockWoundBuild
             skin = clipped.Skin;
             // Healed finger and toe stumps: skin in the body's own material, drawn with it.
             if (fingerCut?.Healed is { } healed) skin.SubMeshes.AddRange(healed.SubMeshes);
+            // A healed lost jaw: the face's skin drawn over the old wound, in the body's material.
+            if (severe?.HealedSkin is { } closed) skin.SubMeshes.AddRange(closed.SubMeshes);
         }
         // Blood run down from the open cuts, on the skin here and on the garments over it below.
         bool bleeding = StockWoundPresentation.Bleeding && ordinary.Bleeds.Count > 0;
@@ -361,6 +366,36 @@ internal static class StockWoundBuild
         if (volume is not { } bounds) return true;
         var centre = new Vector3(bounds.X, bounds.Y, bounds.Z);
         return Vector3.DistanceSquared(Vector3.Clamp(centre, min, max), centre) <= bounds.W * bounds.W;
+    }
+
+    /// <summary>
+    /// What the lost jaw lays bare, from the real anatomy: the upper jaw's bone and teeth and the face's torn muscles round the hole, the palate,
+    /// the upper gums, the throat and the tongue hanging loose; only what lies in and round the hole is kept.
+    /// </summary>
+    static void AddJawInterior(string folder, OgreMesh body, CharacterAppearance look, SkeletonRig rig, HeadReliefPlan wound,
+        List<(OgreMesh Mesh, string Label)> tissue, CancellationToken cancellation)
+    {
+        var (min, max) = AnatomyGeometry.Bounds(HeadReliefGeometry.HeadPoints(body, rig, look));
+        // With half the jaw gone the tongue falls toward the open side.
+        var (_, mouth) = StockHeadAnatomy.LoadJaw(folder, rig, body, look, body.SkeletonName!, min, max, cancellation,
+            (wound.Frame.Centre.X - (min.X + max.X) * .5f) * .9f);
+        var frame = wound.Frame;
+        var extent = max - min;
+        float top = frame.Centre.Y, drop = frame.HalfWidth * 2, hx = frame.HalfLength;
+        CutHalfspace Keep(Vector3 normal, float d) => new(new(normal, d));
+        // Round the hole: from under the nose down past the torn edge, across the cheeks, from the throat forward.
+        var around = new[]
+        {
+            Keep(-Vector3.UnitY, top + extent.Y * .10f), Keep(Vector3.UnitY, -(top - drop * 1.15f)),
+            Keep(Vector3.UnitX, -(frame.Centre.X - hx * 1.15f)), Keep(-Vector3.UnitX, frame.Centre.X + hx * 1.15f),
+            Keep(Vector3.UnitZ, -(frame.Centre.Z - extent.Z * .62f)),
+        };
+        cancellation.ThrowIfCancellationRequested();
+        if (mouth is not null)
+        {
+            var open = MeshCut.Clip(mouth, rig, [.. around[..1], .. around[2..]], buildCaps: false);
+            if (open.HasTriangles) tissue.Add((open.Skin, "jaw cavity tongue"));
+        }
     }
 
     static void AddSkullInterior(string folder, OgreMesh body, CharacterAppearance look, SkeletonRig rig, HeadReliefPlan wound,

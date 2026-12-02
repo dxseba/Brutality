@@ -41,7 +41,7 @@ public static class BrutalityHeadPolicy
     {
         Kind = kind,
         Mechanism = mechanism is >= CombatWoundMechanism.Slash and <= CombatWoundMechanism.Crush ? mechanism : CombatWoundMechanism.Slash,
-        Profile = kind == SevereHeadWoundKind.JawLost ? 0 : Math.Clamp(profile, 0, 5),
+        Profile = kind == SevereHeadWoundKind.JawLost ? Math.Clamp(profile, 0, SevereHeadWoundState.JawVariants - 1) : Math.Clamp(profile, 0, 5),
         Placement = kind != SevereHeadWoundKind.JawLost && placement is { IsValid: true } ? placement : null,
     };
 

@@ -309,9 +309,12 @@ internal sealed class StockWoundRules(Func<ChestHoleRule> punchSettings, Func<bo
         ulong seed = Rng.Hash(world.Seed, Rng.Key(hit.Victim), headVisual, (ulong)hit.Tick);
         var placement = HeadWoundPlacementPolicy.Estimate(new(hit.Travel.X, hit.Travel.Z), hit.VictimYaw, hit.CutDirection, force, seed);
         int profile = (hit.CutDirection switch { 1 or 4 or 5 or 7 => 2, 2 => 1, _ => 0 }) + (placement is null && force >= 35 ? 3 : 0);
+        // A lost jaw takes one of its variants from the blow: the whole jaw or one half.
+        if (requested == SevereHeadWoundKind.JawLost) profile = (int)((seed >> 17) % SevereHeadWoundState.JawVariants);
         var wound = BrutalityHeadPolicy.Apply(actor.Head, level, force, requested, mechanism, profile, placement);
         if (wound == actor.Head || !SevereHeadSetting()) return;
-        actor.Head = wound;
+        // A heavy blow to a healed jaw stump tears it open again.
+        actor.Head = wound with { Healed = false };
         state.changed = true;
         if (trace && wound.Kind != SevereHeadWoundKind.None)
             Console.WriteLine($"Brutality stock head wound actor={hit.Victim} kind={wound.Kind} tick={hit.Tick}");
@@ -496,7 +499,7 @@ internal sealed class StockWoundRules(Func<ChestHoleRule> punchSettings, Func<bo
         {
             if (!actor.Body.Snapshot().HasAny && !actor.Bruises.Snapshot().HasAny && actor.BrokenFingers == 0 && actor.BrokenToes == 0
                 && (actor.CutFingers & ~actor.HealedFingers) == 0 && (actor.CutToes & ~actor.HealedToes) == 0 && actor.Hole is null
-                && actor.Head.Kind == SevereHeadWoundKind.None) continue;
+                && (actor.Head.Kind == SevereHeadWoundKind.None || actor.Head.Healed)) continue;
             if (!world.Characters.TryResolveNext(id, out int slot)
                 || world.Characters.Cold(slot)?.Medical is not { Dead: false } medical) continue;
             bool Full(Func<BodyPartTemplate, bool> match)
@@ -534,10 +537,10 @@ internal sealed class StockWoundRules(Func<ChestHoleRule> punchSettings, Func<bo
                 Scar(actor, closed);
                 if (trace) Console.WriteLine($"Brutality stock punch-through hole healed actor={id} region={hole.Region}");
             }
-            // A lost jaw, torn scalp or broken skull mends once the head is whole again.
-            if (actor.Head.Kind != SevereHeadWoundKind.None && Healed(8))
+            // A torn scalp or broken skull mends once the head is whole again; a lost jaw does not grow back, its wound closes over with scar tissue.
+            if (actor.Head.Kind != SevereHeadWoundKind.None && !actor.Head.Healed && preview is not ("jaw" or "scalp" or "skull") && Healed(8))
             {
-                actor.Head = new(0);
+                actor.Head = actor.Head.Kind == SevereHeadWoundKind.JawLost ? actor.Head with { Healed = true } : new(0);
                 changed = true;
                 if (trace) Console.WriteLine($"Brutality stock severe head wound healed actor={id}");
             }
@@ -678,7 +681,7 @@ internal sealed class StockWoundRules(Func<ChestHoleRule> punchSettings, Func<bo
         if (
 #endif
             preview is not
-            ("jaw" or "scalp" or "skull" or "chest" or "back" or "stomach" or "bowels" or "punch-chest" or "punch-stomach"
+            ("jaw" or "jaw-healed" or "scalp" or "skull" or "chest" or "back" or "stomach" or "bowels" or "punch-chest" or "punch-stomach"
             or "attached" or "head-vertical" or "head-transverse" or "head-oblique")) return;
         var table = world.Characters;
         for (int slot = 0; slot < table.HighWater; slot++)
@@ -714,11 +717,15 @@ internal sealed class StockWoundRules(Func<ChestHoleRule> punchSettings, Func<bo
                 actor.Hole = ChestHolePolicy.Preview(1, region);
                 actor.PunchTick = world.Tick;
             }
-            else if (preview is "jaw" or "scalp" or "skull")
+            else if (preview is "jaw" or "jaw-healed" or "scalp" or "skull")
             {
-                var kind = preview == "jaw" ? SevereHeadWoundKind.JawLost : preview == "scalp" ? SevereHeadWoundKind.Scalp : SevereHeadWoundKind.BrokenSkull;
+                var kind = preview is "jaw" or "jaw-healed" ? SevereHeadWoundKind.JawLost : preview == "scalp" ? SevereHeadWoundKind.Scalp : SevereHeadWoundKind.BrokenSkull;
                 var placement = HeadWoundPlacementPolicy.Estimate(travel, next.Yaw, 2, 55, Rng.Key(id));
-                actor.Head = BrutalityHeadPolicy.Apply(new(3), 100, 55, kind, CombatWoundMechanism.Slash, 1, placement, forceForm: true);
+                int previewProfile = kind == SevereHeadWoundKind.JawLost
+                    && int.TryParse(Environment.GetEnvironmentVariable("MEITOU_BRUTALITY_JAW_VARIANT"), out int jawVariant) ? jawVariant : 1;
+                if (kind == SevereHeadWoundKind.JawLost && previewProfile == 1 && Environment.GetEnvironmentVariable("MEITOU_BRUTALITY_JAW_VARIANT") is null) previewProfile = 0;
+                actor.Head = BrutalityHeadPolicy.Apply(new(3), 100, 55, kind, CombatWoundMechanism.Slash, previewProfile, placement, forceForm: true)
+                    with { Healed = preview == "jaw-healed" };
             }
             else
             {
@@ -819,7 +826,7 @@ internal sealed class StockWoundRules(Func<ChestHoleRule> punchSettings, Func<bo
     static void HashWound(ref StateHasher hash, View wound)
     {
         hash.Add(wound.Body.StateKey()); hash.Add(wound.Head.HeavyHits); hash.Add((int)wound.Head.Kind);
-        hash.Add(wound.Head.Profile); hash.Add((int)wound.Head.Mechanism); hash.Add(wound.Head.Placement is not null);
+        hash.Add(wound.Head.Profile); hash.Add((int)wound.Head.Mechanism); hash.Add(wound.Head.Healed); hash.Add(wound.Head.Placement is not null);
         if (wound.Head.Placement is { } place)
         {
             hash.Add(place.Point); hash.Add(place.Normal); hash.Add(place.Tangent);

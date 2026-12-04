@@ -28,17 +28,21 @@ public readonly record struct HeadWoundPlacement(Vector3 Point, Vector3 Normal, 
 }
 
 /// <summary>The severe visual head state, including heavy blows before an opening exists. Profile 0..5 selects the blade axis and force size.</summary>
-public readonly record struct SevereHeadWoundState(int HeavyHits, SevereHeadWoundKind Kind = SevereHeadWoundKind.None, int Profile = 0, HeadWoundPlacement? Placement = null, CombatWoundMechanism Mechanism = CombatWoundMechanism.Slash)
+public readonly record struct SevereHeadWoundState(int HeavyHits, SevereHeadWoundKind Kind = SevereHeadWoundKind.None, int Profile = 0, HeadWoundPlacement? Placement = null, CombatWoundMechanism Mechanism = CombatWoundMechanism.Slash,
+    bool Healed = false)
 {
     public bool IsValid => HeavyHits >= 0 && Kind is >= SevereHeadWoundKind.None and <= SevereHeadWoundKind.BrokenSkull
-        && Profile is >= 0 and < 6 && (Kind is SevereHeadWoundKind.Scalp or SevereHeadWoundKind.BrokenSkull || Profile == 0)
+        && Profile is >= 0 and < 6 && (Kind is SevereHeadWoundKind.Scalp or SevereHeadWoundKind.BrokenSkull || Kind == SevereHeadWoundKind.JawLost && Profile < JawVariants || Profile == 0)
         && Mechanism is >= CombatWoundMechanism.Slash and <= CombatWoundMechanism.Crush
         && (Placement is not { } placement || placement.IsValid);
+
+    /// <summary>Lost jaw variants, kept in Profile: 0 the whole jaw, 1 and 2 one half (the -X or +X side).</summary>
+    public const int JawVariants = 3;
 
     /// <summary>The renderer's jaw bit 6, scalp/skull bits 7/8, profile bits 9..11 and impact mechanism bits 12..13.</summary>
     public uint RendererFlags => Kind switch
     {
-        SevereHeadWoundKind.JawLost => 1u << 6,
+        SevereHeadWoundKind.JawLost => 1u << 6 | (uint)Profile << 9,
         SevereHeadWoundKind.Scalp => 1u << 7 | (uint)Profile << 9 | (uint)Mechanism << 12,
         SevereHeadWoundKind.BrokenSkull => 3u << 7 | (uint)Profile << 9 | (uint)Mechanism << 12,
         _ => 0,
@@ -49,7 +53,8 @@ public readonly record struct SevereHeadWoundState(int HeavyHits, SevereHeadWoun
         var kind = (flags & (1u << 6)) != 0 ? SevereHeadWoundKind.JawLost
             : (flags >> 7 & 3) >= 2 ? SevereHeadWoundKind.BrokenSkull
             : (flags & (1u << 7)) != 0 ? SevereHeadWoundKind.Scalp : SevereHeadWoundKind.None;
-        int profile = kind is SevereHeadWoundKind.Scalp or SevereHeadWoundKind.BrokenSkull ? (int)(flags >> 9 & 7) : 0;
+        int profile = kind is SevereHeadWoundKind.Scalp or SevereHeadWoundKind.BrokenSkull ? (int)(flags >> 9 & 7)
+            : kind == SevereHeadWoundKind.JawLost ? (int)(flags >> 9 & 7) % JawVariants : 0;
         var mechanism = (CombatWoundMechanism)(flags >> 12 & 3);
         if (mechanism == CombatWoundMechanism.Unspecified) mechanism = CombatWoundMechanism.Slash;
         return new(heavyHits, kind, profile, placement, mechanism);

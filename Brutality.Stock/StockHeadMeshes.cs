@@ -25,7 +25,7 @@ internal static class StockHeadMeshes
     const int ProcessMeshLimit = 2000;
     const long ProcessByteLimit = 896L * 1024 * 1024;
 
-    enum Surface { Skin, Wound, Anatomy, Section, Bruise, Equipment, WeaponBlood, GroundWeapon }
+    enum Surface { Skin, Wound, Anatomy, Section, Bruise, Equipment, WeaponBlood, GroundWeapon, Flesh }
 
     sealed record Entry(OgreMesh Mesh, string? SkeletonName, Surface Surface, string? OriginalMesh = null);
     sealed record Variant(string[] Paths);
@@ -472,13 +472,15 @@ internal static class StockHeadMeshes
     /// <summary>A generated bruise, scar or blood-run overlay mesh (the "skin bruise" surface).</summary>
     internal static bool IsBruise(string path) => IsSynthetic(path) && meshes.TryGetValue(path, out var entry) && entry.Surface == Surface.Bruise;
     internal static bool IsTissue(string path) => IsSynthetic(path) && meshes.TryGetValue(path, out var entry)
-        && entry.Surface is Surface.Wound or Surface.Anatomy or Surface.Section or Surface.Bruise;
+        && entry.Surface is Surface.Wound or Surface.Anatomy or Surface.Flesh or Surface.Section or Surface.Bruise;
 
     static Surface TissueSurface(string label, bool allVertexColours)
     {
         if (!drawsVertexColours || anatomyMaterialConstructor is null || vertexColoured is null) return Surface.Wound;
         if (label.EndsWith("muscle and bone section", StringComparison.Ordinal)) return Surface.Section;
         if (label == "skin bruise") return Surface.Bruise;
+        // The lost jaw: smooth wet flesh, its colour drawn from the mesh alone.
+        if (label.StartsWith("jaw cavity", StringComparison.Ordinal)) return Surface.Flesh;
         return allVertexColours || label.StartsWith("brain", StringComparison.OrdinalIgnoreCase) ||
             label.StartsWith("skull", StringComparison.OrdinalIgnoreCase) || label.StartsWith("fracture", StringComparison.OrdinalIgnoreCase)
             ? Surface.Anatomy : Surface.Wound;
@@ -491,7 +493,7 @@ internal static class StockHeadMeshes
     static object? AnatomyMaterial(string path)
     {
         if (!IsSynthetic(path) || !meshes.TryGetValue(path, out var entry)
-            || entry.Surface is not (Surface.Anatomy or Surface.Section or Surface.Bruise)) return null;
+            || entry.Surface is not (Surface.Anatomy or Surface.Flesh or Surface.Section or Surface.Bruise)) return null;
         // Anatomy keeps the stock lighting and the mesh's species-specific colour.
         var material = anatomyMaterialConstructor!.Invoke(null);
         vertexColoured!.SetValue(material, true);
@@ -527,7 +529,7 @@ internal static class StockHeadMeshes
     {
         if (!IsSynthetic(__0)) return true;
         __result = [new(0, [.. __1.SubMeshes.Select(part => part.Indices.Indices)])];
-        if (!__5.UvAware || !meshes.TryGetValue(__0, out var entry) || entry.Surface is not (Surface.Skin or Surface.Equipment or Surface.Anatomy or Surface.Section or Surface.Bruise))
+        if (!__5.UvAware || !meshes.TryGetValue(__0, out var entry) || entry.Surface is not (Surface.Skin or Surface.Equipment or Surface.Anatomy or Surface.Flesh or Surface.Section or Surface.Bruise))
             return false;
         var parts = __2.Parts.Where(part => part.Indices.Length > 0).ToArray();
         int triangles = parts.Sum(part => part.Indices.Length / 3);
@@ -563,7 +565,7 @@ internal static class StockHeadMeshes
 
     // Anatomy uses the stock item shader's vertex colour. Its blue channel is the original pigment.
     static bool MarkCurvaturePrefix(Model __0) => !generatedModels.TryGetValue(__0, out var entry)
-        || entry.Surface is not (Surface.Anatomy or Surface.Section or Surface.Bruise or Surface.WeaponBlood);
+        || entry.Surface is not (Surface.Anatomy or Surface.Flesh or Surface.Section or Surface.Bruise or Surface.WeaponBlood);
 
     static void WeaponMaterialPostfix(CharacterPart part, object loaded, object __result)
     {

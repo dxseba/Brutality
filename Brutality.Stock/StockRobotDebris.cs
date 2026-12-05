@@ -81,7 +81,7 @@ internal sealed class StockRobotDebris
         metalRenderer = Field(host, "MetalRenderer");
         battle = Field(host, "Battle");
         isFlat = AccessTools.Property(battle.FieldType, "IsFlat") ?? throw new MissingMemberException(battle.FieldType.Name, "IsFlat");
-        drawKey = Method(host, "DrawKey", typeof(CharacterId));
+        drawKey = StockHostParts.Method("DrawKey", typeof(CharacterId));
         activeRenderer = AccessTools.PropertyGetter(host, "ActiveCharacters") ?? throw new MissingMemberException("ActiveCharacters");
         bonePosition = Method(renderer, "BonePosition", typeof(long), typeof(string));
         lastDrawn = Method(renderer, "LastDrawn", typeof(long), typeof(string));
@@ -177,7 +177,7 @@ internal sealed class StockRobotDebris
     {
         if (!look.Headless || !look.Race.GetBool("is robot") || !Enabled(host)
             || session.GetValue(host) is not WorldSession shown || nativeHeads.GetValue(decapitation) is not IList { Count: > 0 } heads
-            || heads[heads.Count - 1] is not { } head || drawKey.Invoke(host, [actor.Id]) is not long key
+            || heads[heads.Count - 1] is not { } head || drawKey.Invoke(StockHostParts.Target(host, drawKey), [actor.Id]) is not long key
             || headFrom.GetValue(head) is not long from || key != from || headStart.GetValue(head) is not Vector3 start
             || headsSeen.TryGetValue(head, out _)) return;
         headsSeen.Add(head, new());
@@ -218,7 +218,7 @@ internal sealed class StockRobotDebris
 
     CutFluidContact? Retained(object host, CharacterId owner, string boneName, int bone, Vector3 local, Vector3 normal)
     {
-        if (activeRenderer.Invoke(host, null) is not { } renderer || drawKey.Invoke(host, [owner]) is not long key
+        if (activeRenderer.Invoke(host, null) is not { } renderer || drawKey.Invoke(StockHostParts.Target(host, drawKey), [owner]) is not long key
             || lastDrawn.Invoke(renderer, [key, boneName]) is not ValueTuple<Matrix4x4, CharacterAppearance, Vector3> shown
             || rendererStates.GetValue(renderer) is not IDictionary states || states[key] is not { } state
             || stateBones.GetValue(state) is not Matrix4x4[] skin || (uint)bone >= (uint)skin.Length) return null;

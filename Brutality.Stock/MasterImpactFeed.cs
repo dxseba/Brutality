@@ -63,7 +63,7 @@ internal sealed class MasterImpactFeed
         decalStoreField = AccessTools.Field(gpuField.FieldType, "DecalStore");
         optionsField = RequireField(host, "WorldOptions");
         bloodField = RequireField(optionsField.FieldType, "MeitouBlood");
-        var keyMethod = AccessTools.Method(host, "DrawKey", [typeof(CharacterId)]) ?? throw new MissingMethodException(host.FullName, "DrawKey");
+        var keyMethod = StockHostParts.Method("DrawKey", typeof(CharacterId));
         var boneMethod = AccessTools.Method(charactersField.FieldType, "BonePosition", [typeof(long), typeof(string)])
             ?? throw new MissingMethodException(charactersField.FieldType.FullName, "BonePosition");
         var target = Expression.Parameter(typeof(object));
@@ -71,7 +71,8 @@ internal sealed class MasterImpactFeed
         var key = Expression.Parameter(typeof(long));
         var bone = Expression.Parameter(typeof(string));
         drawKey = Expression.Lambda<Func<object, CharacterId, long>>(
-            Expression.Call(Expression.Convert(target, host), keyMethod, id), target, id).Compile();
+            Expression.Call(keyMethod.DeclaringType == host ? Expression.Convert(target, host)
+                : Expression.Field(Expression.Convert(target, host), AccessTools.GetDeclaredFields(host).First(f => f.FieldType == keyMethod.DeclaringType)), keyMethod, id), target, id).Compile();
         bonePosition = Expression.Lambda<Func<object, long, string, Vector3?>>(
             Expression.Call(Expression.Convert(target, charactersField.FieldType), boneMethod, key, bone), target, key, bone).Compile();
         var modding = RequireField(host, "Modding").FieldType;

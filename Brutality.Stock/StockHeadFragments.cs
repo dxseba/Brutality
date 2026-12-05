@@ -100,7 +100,7 @@ internal sealed class StockHeadFragments
         heads = Field(decapitation.FieldType, "_heads");
         session = Field(host, "Session");
         renderer = AccessTools.PropertyGetter(host, "ActiveCharacters") ?? throw new MissingMethodException(host.Name, "ActiveCharacters");
-        drawKey = Method(host, "DrawKey", typeof(CharacterId));
+        drawKey = StockHostParts.Method("DrawKey", typeof(CharacterId));
         var head = AccessTools.Inner(decapitation.FieldType, "FallingHead") ?? throw new MissingMemberException("Decapitation", "FallingHead");
         nativeKey = Field(head, "Key");
         states = Field(characterRenderer, "_states");
@@ -180,7 +180,7 @@ internal sealed class StockHeadFragments
         }
         var display = For(host, shown);
         if (display.Pending is not null || !display.Physics.HasRoom(request.Shape.Mode == HeadCutMode.Burst ? 9 : 2)
-            || drawKey.Invoke(host, [victim]) is not long from || renderer.Invoke(host, null) is not { } characters
+            || drawKey.Invoke(StockHostParts.Target(host, drawKey), [victim]) is not long from || renderer.Invoke(host, null) is not { } characters
             || states.GetValue(characters) is not IDictionary drawn || rigs.Invoke(characters, null) is not CharacterRigs setup) return;
         long key = from ^ (1L << 54);
         display.Attempts.TryGetValue(victim, out var attempt);
@@ -539,7 +539,7 @@ internal sealed class StockHeadFragments
         if (!StockHeadMeshes.CanCreate || rigs.Invoke(characters, null) is not CharacterRigs setup) return;
         foreach (var (owner, layout) in StockHeadSplitSave.Pending(display.World))
         {
-            if (display.RestoreTried.Contains(owner) || drawKey.Invoke(host, [owner]) is not long key) continue;
+            if (display.RestoreTried.Contains(owner) || drawKey.Invoke(StockHostParts.Target(host, drawKey), [owner]) is not long key) continue;
             int index = list.Items.FindIndex(item => item.Key == key && item.Appearance.Headless && !item.Hidden);
             if (index < 0) continue;
             var look = WithHeadEquipment(context, list.Items[index].Appearance, installRoot);

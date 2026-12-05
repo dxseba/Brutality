@@ -90,7 +90,7 @@ internal sealed class StockWoundPresentation
         bones = Field(states.FieldType.GetGenericArguments()[1], "Bones");
         renderer = AccessTools.PropertyGetter(host, "ActiveCharacters") ?? throw new MissingMemberException("GameHost.ActiveCharacters");
         rigs = AccessTools.PropertyGetter(chars, "Rigs") ?? throw new MissingMemberException("CharacterRenderer.Rigs");
-        drawKey = Method(host, "DrawKey", typeof(CharacterId));
+        drawKey = StockHostParts.Method("DrawKey", typeof(CharacterId));
         lastDrawn = Method(chars, "LastDrawn", typeof(long), typeof(string));
     }
 
@@ -102,7 +102,7 @@ internal sealed class StockWoundPresentation
         var hooks = new StockWoundPresentation(context, host, chars);
         StockNativeHeadFall.Install(context, host, chars);
         // The weapon variant changes only its rigid part; run afterward so it can be preserved in this look.
-        context.Harmony.Patch(Method(host, "FillDrawListCore", typeof(CharacterDrawList)),
+        context.Harmony.Patch(StockHostParts.Method("FillDrawListCore", typeof(CharacterDrawList)),
             postfix: new HarmonyMethod(typeof(StockWoundPresentation), nameof(DrawListed)) { priority = Priority.Last });
         context.Harmony.Patch(Method(host, "Run"),
             finalizer: new HarmonyMethod(typeof(StockWoundPresentation), nameof(HostFinished)));
@@ -114,7 +114,7 @@ internal sealed class StockWoundPresentation
         AccessTools.Field(type, name) ?? throw new MissingFieldException(type.Name, name);
     static MethodInfo Method(Type type, string name, params Type[] parameters) =>
         AccessTools.Method(type, name, parameters) ?? throw new MissingMethodException(type.Name, name);
-    static void DrawListed(object __instance, CharacterDrawList list) => installed?.Draw(__instance, list);
+    static void DrawListed(object __instance, CharacterDrawList list) => installed?.Draw(StockHostParts.Host(__instance), list);
     static void HostFinished(object __instance) => installed?.Reset(__instance);
 
     internal static void RequestHeadRoom(object host)
@@ -153,11 +153,11 @@ internal sealed class StockWoundPresentation
             display.ByKey.Clear();
             if (frame is not null)
                 foreach (var (id, wound) in frame.Actors)
-                    if (drawKey.Invoke(host, [id]) is long key)
+                    if (drawKey.Invoke(StockHostParts.Target(host, drawKey), [id]) is long key)
                         display.ByKey.Add(key, new(id, wound, garmentFrame?.Actors.GetValueOrDefault(id)));
             if (garmentFrame is not null)
                 foreach (var (id, worn) in garmentFrame.Actors)
-                    if (drawKey.Invoke(host, [id]) is long key)
+                    if (drawKey.Invoke(StockHostParts.Target(host, drawKey), [id]) is long key)
                         display.ByKey.TryAdd(key, new(id, StockWoundRules.EmptyView, worn));
             foreach (long key in display.Parked.Keys.Where(key => !display.ByKey.ContainsKey(key)).ToArray())
                 display.Parked.Remove(key);

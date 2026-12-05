@@ -52,8 +52,7 @@ internal sealed class StockDetachedPools(object host, WorldSession shown, int ep
         {
             var host = AccessTools.TypeByName("Meitou.Game.GameHost") ?? throw new TypeLoadException("GameHost");
             sessionField = StockHostParts.Field(host, "Session");
-            var fill = AccessTools.Method(host, "FillDrawListCore", [typeof(CharacterDrawList)])
-                ?? throw new MissingMethodException(host.Name, "FillDrawListCore");
+            var fill = StockHostParts.Method("FillDrawListCore", typeof(CharacterDrawList));
             context.Harmony.Patch(fill, postfix: new HarmonyMethod(typeof(StockDetachedPools), nameof(AfterDraw)) { priority = Priority.Last });
             return true;
         }
@@ -154,6 +153,7 @@ internal sealed class StockDetachedPools(object host, WorldSession shown, int ep
 
     static void AfterDraw(object __instance)
     {
+        __instance = StockHostParts.Host(__instance);
         if (!Displays.TryGetValue(__instance, out var display) || (display.sources.Count == 0 && display.registeredLimbs.Count == 0)
             || sessionField?.GetValue(__instance) is not WorldSession shown) return;
         For(__instance, shown).Advance(shown);

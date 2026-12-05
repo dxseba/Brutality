@@ -42,7 +42,7 @@ internal static class StockSandboxCombatProbe
             sceneSession = AccessTools.Field(host, "Session");
             context.Harmony.Patch(AccessTools.Method(scenes, "StageScene"), postfix: new HarmonyMethod(typeof(StockSandboxCombatProbe), nameof(FocusFoe)));
             if (Environment.GetEnvironmentVariable("MEITOU_BRUTALITY_STOCK_PROBE_TRACK_CHEST") == "1")
-                context.Harmony.Patch(AccessTools.Method(host, "ApplyCamera"), prefix: new HarmonyMethod(typeof(StockSandboxCombatProbe), nameof(FocusChest)));
+                context.Harmony.Patch(StockHostParts.Method("ApplyCamera"), prefix: new HarmonyMethod(typeof(StockSandboxCombatProbe), nameof(FocusChest)));
         }
         combined = Environment.GetEnvironmentVariable("MEITOU_BRUTALITY_STOCK_PROBE_COMBINED") == "1";
         if (foe is null && part is null && multiplier is null && !delayedAttack && !combined) return;
@@ -67,8 +67,11 @@ internal static class StockSandboxCombatProbe
                 NumberStyles.Float, CultureInfo.InvariantCulture, out float parsed) && float.IsFinite(parsed) ? parsed : fallback;
     }
 
-    static void FocusChest(WorldSession ___Session, CharacterRigs? ___CharacterRigs, ref CameraState s)
+    static void FocusChest(object __instance, ref CameraState s)
     {
+        var hostObject = StockHostParts.Host(__instance);
+        if (AccessTools.Field(hostObject.GetType(), "Session")?.GetValue(hostObject) is not WorldSession ___Session) return;
+        var ___CharacterRigs = AccessTools.Field(hostObject.GetType(), "CharacterRigs")?.GetValue(hostObject) as CharacterRigs;
         if (___Session.CurrentSnapshot.Characters.FirstOrDefault(actor => actor.Id.Slot == 1) is not
             { Ragdoll: { } pose, Appearance: { } look } foe || ___CharacterRigs?.For(look) is not { } setup
             || setup.Rig.Handle("Bip01 Spine2") is not int chest) return;

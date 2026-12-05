@@ -20,8 +20,7 @@ internal static class StockTorsoMarkerFilter
         {
             var host = AccessTools.TypeByName("Meitou.Game.GameHost") ?? throw new TypeLoadException("GameHost");
             session = StockHostParts.Field(host, "Session");
-            var draw = AccessTools.Method(host, "DrawMarkers", [typeof(DebugOverlay), typeof(int), typeof(int)])
-                ?? throw new MissingMethodException(host.FullName, "DrawMarkers");
+            var draw = StockHostParts.Method("DrawMarkers", typeof(DebugOverlay), typeof(int), typeof(int));
             context.Harmony.Patch(draw, transpiler: new(typeof(StockTorsoMarkerFilter), nameof(Filter)));
         }
         catch (Exception error)

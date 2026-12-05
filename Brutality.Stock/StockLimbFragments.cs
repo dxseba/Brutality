@@ -85,7 +85,7 @@ internal sealed class StockLimbFragments
         session = Field(host, "Session");
         renderer = AccessTools.PropertyGetter(host, "ActiveCharacters") ?? throw new MissingMemberException("ActiveCharacters");
         rigs = AccessTools.PropertyGetter(chars, "Rigs") ?? throw new MissingMemberException("CharacterRenderer.Rigs");
-        drawKey = Method(host, "DrawKey", typeof(CharacterId));
+        drawKey = StockHostParts.Method("DrawKey", typeof(CharacterId));
         lastDrawn = Method(chars, "LastDrawn", typeof(long), typeof(string));
         groundKey = Method(StockHostParts.GroundItems.FieldType, "GroundId", typeof(int));
         states = Field(chars, "_states"); assets = Field(chars, "_assets"); stamp = Field(chars, "_updateStamp");
@@ -108,7 +108,7 @@ internal sealed class StockLimbFragments
             var host = AccessTools.TypeByName("Meitou.Game.GameHost") ?? throw new TypeLoadException("GameHost");
             var chars = AccessTools.TypeByName("Meitou.Game.Rendering.Characters.CharacterRenderer") ?? throw new TypeLoadException("CharacterRenderer");
             var hook = new StockLimbFragments(context, host, chars);
-            context.Harmony.Patch(Method(host, "FillDrawListCore", typeof(CharacterDrawList)), postfix: Patch(nameof(Frame)));
+            context.Harmony.Patch(StockHostParts.Method("FillDrawListCore", typeof(CharacterDrawList)), postfix: Patch(nameof(Frame)));
             context.Harmony.Patch(Method(StockHostParts.Debris.FieldType, "UpdateDebris", typeof(World), typeof(float)), prefix: Patch(nameof(FilterDebris)),
                 finalizer: Patch(nameof(RestoreDebris)));
             context.Harmony.Patch(Method(StockHostParts.GroundItems.FieldType, "UpdateGroundVisibility"), postfix: Patch(nameof(KeepNativeHidden)));
@@ -129,7 +129,7 @@ internal sealed class StockLimbFragments
     static MethodInfo Method(Type type, string name, params Type[] parameters) =>
         AccessTools.Method(type, name, parameters) ?? throw new MissingMethodException(type.Name, name);
 
-    static void Frame(object __instance, CharacterDrawList list) => installed?.Draw(__instance, list);
+    static void Frame(object __instance, CharacterDrawList list) => installed?.Draw(StockHostParts.Host(__instance), list);
     static void Finished(object __instance) => installed?.Reset(__instance);
     static void FilterDebris(object __instance, out DebrisFilter? __state) =>
         __state = installed is { } hooks && StockHostParts.HostOf(__instance) is { } host ? hooks.SuppressNative(host) : null;
@@ -235,7 +235,7 @@ internal sealed class StockLimbFragments
             int healed = StockLimbRules.HealedStumps(shown.World, actor.Id);
             if (cuts.Length == 0 || display.Attempted.TryGetValue(actor.Id, out var attempted)
                 && ReferenceEquals(attempted.Appearance, original) && cuts.SequenceEqual(attempted.Cuts) && attempted.Healed == healed) continue;
-            if (drawKey.Invoke(host, [actor.Id]) is not long key || !list.Items.Exists(item => item.Key == key && !item.Hidden)
+            if (drawKey.Invoke(StockHostParts.Target(host, drawKey), [actor.Id]) is not long key || !list.Items.Exists(item => item.Key == key && !item.Hidden)
                 || lastDrawn.Invoke(display.Renderer, [key, "Bip01 Pelvis"]) is not ValueTuple<Matrix4x4, CharacterAppearance, Vector3> last
                 || drawn[key] is not { } source || bones.GetValue(source) is not Matrix4x4[] { Length: > 0 } palette) continue;
 

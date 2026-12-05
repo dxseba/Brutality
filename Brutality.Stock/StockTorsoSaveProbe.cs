@@ -34,11 +34,11 @@ internal sealed class StockTorsoSaveProbe(Type host, Type saves, Type mods)
         var mods = AccessTools.TypeByName("Meitou.Modding.GameMods");
         var probe = new StockTorsoSaveProbe(host, saves, mods);
         if (!string.IsNullOrWhiteSpace(probe.folder))
-            context.Harmony.Patch(AccessTools.Method(host, "UpdateFrameEffects"),
+            context.Harmony.Patch(StockHostParts.Method("UpdateFrameEffects"),
                 postfix: new HarmonyMethod(typeof(StockTorsoSaveProbe), nameof(Update)));
         else if (!string.IsNullOrWhiteSpace(probe.load))
             context.Harmony.Patch(
-                probe.offscreen ? AccessTools.Method(host, "UpdateFrameEffects") : AccessTools.Method(saves, "HandleSaves"),
+                probe.offscreen ? StockHostParts.Method("UpdateFrameEffects") : AccessTools.Method(saves, "HandleSaves"),
                 postfix: new HarmonyMethod(typeof(StockTorsoSaveProbe), probe.offscreen ? nameof(Reload) : nameof(ReloadInteractive)));
         else return;
         installed = probe;

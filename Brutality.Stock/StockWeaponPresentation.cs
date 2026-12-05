@@ -56,7 +56,7 @@ internal sealed class StockWeaponPresentation
         blood = Field(graphicsOptions.FieldType, "MeitouBlood");
         renderer = AccessTools.PropertyGetter(host, "ActiveCharacters") ?? throw new MissingMethodException("GameHost.ActiveCharacters");
         rigs = AccessTools.PropertyGetter(characters, "Rigs") ?? throw new MissingMethodException("CharacterRenderer.Rigs");
-        drawKey = Method(host, "DrawKey", typeof(CharacterId));
+        drawKey = StockHostParts.Method("DrawKey", typeof(CharacterId));
         loadedAssets = Field(characters, "_assets");
         assetParts = Field(loadedAssets.FieldType.GetGenericArguments()[1], "Parts");
     }
@@ -67,7 +67,7 @@ internal sealed class StockWeaponPresentation
         var host = AccessTools.TypeByName("Meitou.Game.GameHost") ?? throw new TypeLoadException("GameHost");
         var characters = AccessTools.TypeByName("Meitou.Game.Rendering.Characters.CharacterRenderer") ?? throw new TypeLoadException("CharacterRenderer");
         var hooks = new StockWeaponPresentation(host, characters);
-        context.Harmony.Patch(Method(host, "FillDrawListCore", typeof(CharacterDrawList)),
+        context.Harmony.Patch(StockHostParts.Method("FillDrawListCore", typeof(CharacterDrawList)),
             postfix: new HarmonyMethod(typeof(StockWeaponPresentation), nameof(DrawListed)));
         context.Harmony.Patch(Method(host, "Run"),
             finalizer: new HarmonyMethod(typeof(StockWeaponPresentation), nameof(HostFinished)));
@@ -79,7 +79,7 @@ internal sealed class StockWeaponPresentation
         AccessTools.Field(type, name) ?? throw new MissingFieldException(type.Name, name);
     static MethodInfo Method(Type type, string name, params Type[] parameters) =>
         AccessTools.Method(type, name, parameters) ?? throw new MissingMethodException(type.Name, name);
-    static void DrawListed(object __instance, CharacterDrawList list) => installed?.Draw(__instance, list);
+    static void DrawListed(object __instance, CharacterDrawList list) => installed?.Draw(StockHostParts.Host(__instance), list);
     static void HostFinished(object __instance) => installed?.Reset(__instance);
 
     void Draw(object host, CharacterDrawList list)
@@ -108,7 +108,7 @@ internal sealed class StockWeaponPresentation
             display.Frame = frame;
             display.ByKey.Clear();
             foreach (var (owner, stain) in frame.Characters)
-                if (drawKey.Invoke(host, [owner]) is long key) display.ByKey.Add(key, stain);
+                if (drawKey.Invoke(StockHostParts.Target(host, drawKey), [owner]) is long key) display.ByKey.Add(key, stain);
             foreach (long key in display.Shown.Keys.Where(key => !display.ByKey.ContainsKey(key)).ToArray())
                 display.Shown.Remove(key);
         }

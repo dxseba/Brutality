@@ -472,13 +472,26 @@ internal static class HeadReliefGeometry
                 float u = (float)i / Wide, v = (float)j / Tall, x = x0 + (x1 - x0) * u;
                 float y = LowFor(x) + (yHigh - LowFor(x)) * v;
                 if (Project(triangles, new(x, y, (min.Z + max.Z) * .5f), Vector3.UnitZ, reach) is not { } hit) return null;
+                // Past the side of the neck the ray finds skin far behind the face (behind the jaw, the shoulder). The hole there is still
+                // closed, flat at the back of the wound, in the skin found a little higher up the face rather than that far skin.
+                if (hit.Position.Z < back)
+                {
+                    var uv = hit.Uv;
+                    for (float up = drop * .05f; up < drop * .8f; up += drop * .05f)
+                        if (Project(triangles, new(x, y + up, (min.Z + max.Z) * .5f), Vector3.UnitZ, reach) is { } higher && higher.Position.Z >= back)
+                        {
+                            uv = higher.Uv;
+                            break;
+                        }
+                    hit = hit with { Position = hit.Position with { Z = back }, Uv = uv };
+                }
                 // No chin any more: from just under the upper lip the skin runs back and down to the throat, slightly hollow, and only at the
                 // wound's sides and top does it rise to meet the face that is still there.
                 float faceZ = hit.Position.Z + extent.Z * .028f;
                 float lipZ = (FrontAt(x, top) ?? hit.Position.Z) + extent.Z * .028f, neckZ = back + depth * .3f;
                 float vv = Math.Clamp(v / .85f, 0, 1);
                 float sheet = neckZ + (lipZ - neckZ) * MathF.Pow(vv, 1.3f) - extent.Z * .03f * MathF.Sin(MathF.PI * vv);
-                float side = MathF.Pow(MathF.Sin(MathF.PI * u), .35f) * (v <= .85f ? 1 : 1 - (v - .85f) / .15f) * MathF.Min(1, v / .32f);
+                float side = MathF.Pow(MathF.Sin(MathF.PI * u), .35f) * (v <= .85f ? 1 : 1 - (v - .85f) / .15f);
                 float pucker = extent.Z * .005f * MathF.Sin(u * 23 + v * 7) * MathF.Sin(MathF.PI * vv) * side;
                 float z = faceZ + (MathF.Min(sheet, faceZ) - faceZ) * side + pucker;
                 return (new(x, y, z), hit.Uv);
@@ -491,7 +504,8 @@ internal static class HeadReliefGeometry
                 const int Up = 30, Back = 22;
                 (Vector3 Position, Vector2 Uv)? Q(int i, int j)
                 {
-                    float y = LowFor(wallX) + (yHigh - LowFor(wallX)) * i / Up;
+                    // From just under the old torn edge up: below it the neck was never cut, and side skin there would hang loose.
+                    float wallLow = LowFor(wallX) + drop * .25f, y = wallLow + (yHigh - wallLow) * i / Up;
                     // Only back to where the healed skin runs: the side keeps no chin.
                     float v = (y - LowFor(wallX)) / (yHigh - LowFor(wallX)), vv = Math.Clamp(v / .85f, 0, 1);
                     float lipZ = (FrontAt(wallX, top) ?? lip) + extent.Z * .028f, neckZ = back + depth * .3f;
@@ -534,6 +548,13 @@ internal static class HeadReliefGeometry
         for (int c = 0; c < Columns; c++)
         {
             float x0 = c == 0 ? cx - hx * 1.02f : X(c), x1 = c + 1 >= Columns ? cx + hx * 1.02f : X(c + 1);
+            // Healed, the angles of the jaw at the outer sides stay: the closed skin only has to cover the front.
+            if (healed)
+            {
+                float lo = cx - hx * (innerSign < 0 ? 1.02f : .88f), hi = cx + hx * (innerSign > 0 ? 1.02f : .88f);
+                x0 = MathF.Max(x0, lo); x1 = MathF.Min(x1, hi);
+                if (x1 <= x0) continue;
+            }
             // The bottom slopes from this column's edge to the next, so the cut follows the curve.
             float slope = (Low(c + 1) - Low(c)) / (X(c + 1) - X(c)), norm = MathF.Sqrt(1 + slope * slope);
             skin.Add(new([

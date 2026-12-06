@@ -58,6 +58,6 @@ internal static class StockTorsoMarkerFilter
         (CharacterAppearance)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(CharacterAppearance));
 
     static CharacterAppearance? MarkerLook(CharacterSnapshot actor, object host) => actor.Appearance
-        ?? (session?.GetValue(host) is WorldSession shown && StockTorsoProxies.For(shown.World)?.Frame.TryOwner(actor.Id, out _) == true
+        ?? (session?.GetValue(StockHostParts.Host(host)) is WorldSession shown && StockTorsoProxies.For(shown.World)?.Frame.TryOwner(actor.Id, out _) == true
             ? ProxyLook : null);
 }

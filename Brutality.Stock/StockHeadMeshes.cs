@@ -323,6 +323,7 @@ internal static class StockHeadMeshes
         // Keep the process allowance reserved while retired geometry still occupies native caches.
         lock (admission)
         {
+            Fade();
             if (count == 0 && !materialOnly || retainedMeshes + count > (foreground ? ForegroundMeshLimit : MeshLimit)
                 || bytes > (foreground ? ForegroundByteLimit : ByteLimit) - retainedBytes ||
                 committedMeshes + count > ProcessMeshLimit || bytes > ProcessByteLimit - totalBytes) return null;
@@ -417,22 +418,44 @@ internal static class StockHeadMeshes
             {
                 if (--pathReferences[path] > 0) continue;
                 pathReferences.Remove(path);
-                if (!meshes.TryRemove(path, out var entry)) continue;
+                // Keep the mesh readable: Meitou fetches and builds looks over several frames, and a character can still show this look
+                // until its next snapshot. Removing it now makes that build fail ("body mesh not found") and the character vanish.
+                if (!meshes.TryGetValue(path, out var entry)) continue;
                 long bytes = EstimateBytes(entry.Mesh);
                 retired.Add(new(path, bytes));
                 retainedMeshes--;
                 retainedBytes -= bytes;
             }
         }
-        StockGeneratedMeshCache.Retire(look, retired);
+        if (StockGeneratedMeshCache.Retire(look, retired)) return;
+        // Without the recycler nothing reports Meitou dropping the mesh; let it fade on the clock alone.
+        lock (admission)
+            foreach (var mesh in retired) fading.Enqueue((mesh.Path, Environment.TickCount64 + FadeMs));
     }
 
+    static readonly Queue<(string Path, long Due)> fading = new();
+    const long FadeMs = 5000;
+
+    /// <summary>Meitou has dropped the mesh: it leaves the table a few seconds later, once no queued build can still ask for it.</summary>
     internal static void Recycled(StockGeneratedMeshCache.Reclaimed mesh)
     {
         lock (admission)
         {
             committedMeshes--;
             totalBytes -= mesh.Bytes;
+            fading.Enqueue((mesh.Path, Environment.TickCount64 + FadeMs));
+            Fade();
+        }
+    }
+
+    /// <summary>Drops recycled meshes whose grace has passed. Called under <c>admission</c>.</summary>
+    static void Fade()
+    {
+        long now = Environment.TickCount64;
+        while (fading.TryPeek(out var next) && next.Due <= now)
+        {
+            fading.Dequeue();
+            if (!pathReferences.ContainsKey(next.Path)) meshes.TryRemove(next.Path, out _);
         }
     }
 

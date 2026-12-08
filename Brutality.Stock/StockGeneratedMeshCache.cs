@@ -166,9 +166,10 @@ internal sealed class StockGeneratedMeshCache
         }
     }
 
-    internal static void Retire(CharacterAppearance look, IReadOnlyList<Reclaimed> paths)
+    /// <returns>False when the recycler is not running, so nothing will report the meshes recycled.</returns>
+    internal static bool Retire(CharacterAppearance look, IReadOnlyList<Reclaimed> paths)
     {
-        if (installed is not { faulted: false } hook) return;   // Preserve the conservative process ceiling without the native seam.
+        if (installed is not { faulted: false } hook) return false;   // Preserve the conservative process ceiling without the native seam.
         lock (hook.sync)
         {
             for (int i = hook.caches.Count - 1; i >= 0; i--)
@@ -189,6 +190,7 @@ internal sealed class StockGeneratedMeshCache
                 if (pending.References == 0) StockHeadMeshes.Recycled(path);
             }
         }
+        return true;
     }
 
     void Clean(object renderer)

@@ -10,6 +10,7 @@ public sealed class BrutalityMod : IMod
 {
     public void Initialize(ModContext context)
     {
+        context.AddTranslations("MeitouRussian");
         string path = Path.Combine(context.Folder, "brutality.json");
         var settings = File.Exists(path)
             ? JsonSerializer.Deserialize<StockSettings>(File.ReadAllText(path),

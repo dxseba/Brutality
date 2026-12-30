@@ -56,7 +56,7 @@ internal sealed class StockDebugPreview(BodyOptions options) : ITickSystem
                 };
                 if (queued) applied++;
             }
-            if (applied == 0) world.Post("No selected character supports this preview with the current gameplay settings.");
+            if (applied == 0) world.Post((global::Meitou.Localisation.Loc.Language.Code == "ru_RU" ? "При текущих настройках этот эффект нельзя показать ни на одном из выбранных персонажей." : "No selected character supports this preview with the current gameplay settings."));
         }
     }
 }

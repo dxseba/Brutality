@@ -1,0 +1,596 @@
+msgid ""
+msgstr ""
+"Language: ru_RU\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+
+msgid "Brutality (restart required)"
+msgstr "Brutality (требуется перезапуск)"
+
+msgid "Enables Brutality progression, advanced wounds and extra combat effects."
+msgstr "Включает развитие навыка «Жестокость», тяжёлые ранения и дополнительные эффекты в бою."
+
+msgid "Gore without progression"
+msgstr "Кровавые эффекты без прокачки"
+
+msgid "On: effects use level 100 while the skill still trains normally. Lethal torso slashes and blade thrusts dealing at least full torso part HP in cut damage can cleave. Keep Brutality enabled."
+msgstr "Эффекты работают как на 100-м уровне, а навык развивается как обычно. Смертельный рубящий или колющий удар в туловище может рассечь тело, если режущий урон не меньше максимального здоровья поражённой части туловища. Оставьте Brutality включённым."
+
+msgid "Brutality button on the HUD"
+msgstr "Кнопка Brutality на экране"
+
+msgid "Shows a Brutality button and panel at the top right. The skill is always in the Combat column of the skills window."
+msgstr "Показывает кнопку и панель Brutality в правом верхнем углу. Навык всегда доступен в разделе «Бой» окна навыков."
+
+msgid "Body-part names with Alt"
+msgstr "Названия частей тела при нажатии Alt"
+
+msgid "Holding Alt names severed heads, limbs and organs on the ground."
+msgstr "Удерживайте Alt, чтобы увидеть названия лежащих на земле отрубленных голов, конечностей и органов."
+
+msgid "Martial arts punch-through"
+msgstr "Сквозные раны от ударов без оружия"
+
+msgid "A bare-handed blow to the chest or stomach with enough damage leaves a hole through the body."
+msgstr "Достаточно сильный удар без оружия в грудь или живот пробивает тело насквозь."
+
+msgid "Punch-through only on killing blows"
+msgstr "Сквозные раны только при смертельном ударе"
+
+msgid "On: only a punch that kills opens the hole (fights usually end in a knockout first)."
+msgstr "Только смертельный удар может пробить тело насквозь. Обычно противник теряет сознание раньше."
+
+msgid "Punch-through damage (% of part health)"
+msgstr "Урон для пробития (% здоровья части тела)"
+
+msgid "Damage after armour needed, as a share of the struck chest's or stomach's maximum health."
+msgstr "Требуемый урон после учёта брони в процентах от максимального здоровья груди или живота."
+
+msgid "Punch-through size (%)"
+msgstr "Размер сквозных ран (%)"
+
+msgid "Scales the holes of new punches; holes already made keep their size."
+msgstr "Изменяет размер новых сквозных ран. Размер уже нанесённых ран сохраняется."
+
+msgid "Severed fingers and toes"
+msgstr "Отсечение пальцев рук и ног"
+
+msgid "A hard cut to an arm or leg can take off fingers or toes. Off: no new ones are cut; those already lost stay lost."
+msgstr "Сильный режущий удар по руке или ноге может отсечь пальцы. Отключение предотвращает новые потери, но не возвращает утраченные пальцы."
+
+msgid "Wound bleeding"
+msgstr "Кровотечение из ран"
+
+msgid "New cuts and stabs bleed for a few seconds and leave blood run down the skin or clothes until they heal."
+msgstr "Свежие порезы и колотые раны кровоточат несколько секунд. Потёки крови остаются на коже или одежде до заживления."
+
+msgid "Scars"
+msgstr "Шрамы"
+
+msgid "Healed cuts and stabs leave a pale scar where they were. Off: no new scars; those already made stay."
+msgstr "После заживления порезов и колотых ран остаются светлые шрамы. При отключении новые шрамы не появляются, а старые сохраняются."
+
+msgid "Severe head wounds"
+msgstr "Тяжёлые ранения головы"
+
+msgid "A heavy blow to the head can take off the jaw, tear the scalp or break the skull; they mend when the head heals. Off: none are made and those already made are hidden (they come back if it is turned on again)."
+msgstr "Сильный удар может оторвать челюсть, содрать кожу головы или проломить череп. Повреждения исчезают при заживлении. При отключении новые повреждения не появляются, а старые скрываются до повторного включения."
+
+msgid "Blood rivers"
+msgstr "Потоки крови"
+
+msgid "Where a fight pools a lot of blood, a wet stream of it runs downhill and gathers in a pool where the ground levels out."
+msgstr "В местах, где скопилось много крови, она стекает по склону и собирается в лужи на ровной земле."
+
+msgid "Blood pools"
+msgstr "Лужи крови"
+
+msgid "Off: no pools of blood on the ground at all, wet or flat; the splashes, smears and drops stay (as with a blood retexture mod)."
+msgstr "При отключении лужи крови на земле исчезают. Брызги, мазки и капли остаются."
+
+msgid "Wet blood pools"
+msgstr "Блеск луж крови"
+
+msgid "Pools of blood on the ground are drawn as a glossy, slightly see-through liquid that catches the sun, instead of flat paint."
+msgstr "Лужи крови выглядят как блестящая полупрозрачная жидкость, отражающая солнечный свет."
+
+msgid "Blood pool reflections (%)"
+msgstr "Отражения в лужах крови (%)"
+
+msgid "How much the wet blood pools and streams mirror the sky and what stands over them, darkened and stained red as a dark liquid mirrors. 0: a dull film."
+msgstr "Насколько сильно в крови отражаются небо и окружающие объекты. Отражения имеют тёмно-красный оттенок. При 0 отражений нет."
+
+msgid "Ground blood darkness (%)"
+msgstr "Затемнение крови на земле (%)"
+
+msgid "Darkens the blood painted on the ground (splashes, smears, drops and footprints) towards a deep red. 0: the game's own colour."
+msgstr "Придаёт брызгам, мазкам, каплям и следам на земле более тёмный красный оттенок. При 0 используется исходный цвет игры."
+
+msgid "Stump blood spurts"
+msgstr "Струи крови из обрубков"
+
+msgid "A severed limb and a body cut in two spurt blood from the cut in pulses, as a neck does after a decapitation, leaving splashes and small pools where it lands."
+msgstr "После отсечения конечности или рассечения тела кровь бьёт толчками, как при обезглавливании. На земле остаются брызги и небольшие лужи."
+
+msgid "Flying organs"
+msgstr "Разлетающиеся органы"
+
+msgid "A torso cleave throws organs out of the body, each torn in two, that land with a spatter of blood."
+msgstr "При рассечении туловища разорванные пополам органы вылетают наружу и при падении оставляют брызги крови."
+
+msgid "Remote combat effects."
+msgstr "Дистанционные боевые эффекты."
+
+msgid "Brutality test: every blow on the chest"
+msgstr "Тест на жестокость: каждый удар по груди"
+
+msgid "#version 330 core\n"
+msgstr "#версия 330 ядро\n"
+
+msgid "Brutality wet blood"
+msgstr "Жестокость мокрая кровь"
+
+
+
+msgid "if (flag(f, 16384u) && flag(f, 1024u)) metal = cm.b;"
+msgstr "если (флаг (f, 16384u) и флаг (f, 1024u)) металл = см.b;"
+
+msgid "bool cut = false;"
+msgstr "стрижённый кулак = ложный;"
+
+msgid "fragColour = vec4(colour, (pc.seeThrough == 2u ? opacity : 1.0) * surfaceAlpha);"
+msgstr "fragColour = vec4 (цвет, см. Through == 2u ) непрозрачность : 1.0) поверхностный альфа;"
+
+msgid "(pc.seeThrough == 2u ? opacity : 1.0) * surfaceAlpha * bruiseOpacity"
+msgstr "(pc.seeThrough == 2u ) непрозрачность : 1.0) * поверхностный альфа * синяк"
+
+msgid "fragColour = vec4(colour, 1.0);"
+msgstr "fragColour = vec4 (цвет) 1.0);"
+
+msgid "fragColour = vec4(colour, pc.seeThrough == 2u ? opacity : 1.0);"
+msgstr "fragColour = vec4 (цвет, pc.seeThrough == 2u ) непрозрачность : 1.0);"
+
+msgid "(pc.seeThrough == 2u ? opacity : 1.0) * bruiseOpacity"
+msgstr "(pc.seeThrough == 2u ) непрозрачность : 1.0) * синяк"
+
+msgid "if (pc.seeThrough == 2u && !glass && !overlay) DISCARD;"
+msgstr "если (pc.seeThrough == 2u&&!glass&&!overlay)"
+
+msgid "if (pc.seeThrough == 2u && !glass && !overlay && m.skinTone.x != -6191.0) DISCARD; if (pc.seeThrough == 1u && m.skinTone.x == -6191.0) DISCARD;"
+msgstr "если (pc.seeThrough == 2u&&!glass&&!overlay&&m.skinTone.x!= -6191.0DISCARD; если (pc.seeThrough == 1u&&m.skinTone.x == -6191.0) Угроза;"
+
+msgid "\n            float bruiseOpacity = 1.0;"
+msgstr "\n            Поплавковый синякОпасность = 1.0;"
+
+msgid "\n            if (m.skinTone.x == -6191.0) discard;"
+msgstr "\n            если (m.skinTone.x == -6191.0) выбросить;"
+
+
+
+msgid "Use torso, vertical, head 0–2, burst, limb 0–3, severe 0–2, chest 0–5 or stomach 0–5. Torso, vertical, head, burst and holes 3–5 kill the target."
+msgstr "Используйте туловище, вертикальную, головку 0-2, лопнуть, конечность 0-3, тяжелую 0-2, грудь 0-5 или желудок 0-5. Торсо, вертикаль, голова, лопасти и отверстия 3-5 убивают цель."
+
+msgid "Gore preview (selected)"
+msgstr "Gore Preview (выбранный)"
+
+msgid "Select a living humanoid."
+msgstr "Выберите живого гуманоида."
+
+msgid "Permanent gore preview queued for the selection."
+msgstr "Постоянный предварительный просмотр готов к выбору."
+
+msgid "No selected character supports this preview with the current gameplay settings."
+msgstr "Ни один выбранный персонаж не поддерживает этот предварительный просмотр с текущими настройками геймплея."
+
+msgid ", pieces.Select((p, k) => $"
+msgstr ", шт.Select((p, k) => $"
+
+msgid "if (cut > 0.0 && base.a < cut) discard;"
+msgstr "Если (вырезать) 0.0 & & base.a <cut> выбросить;"
+
+msgid "in float vCurvature;"
+msgstr "в Float vCurvature;"
+
+msgid "in float vCurvature;\nin vec3 vWeaponTint;"
+msgstr "в Float vCurvature;\nvec3 vWeaponTint;"
+
+msgid "meitou.brutality garment damage v1"
+msgstr "Повреждение одежды meitou.brutality v1"
+
+
+msgid "Head half 1"
+msgstr "Головная половина 1"
+
+msgid "Head half 2"
+msgstr "Головная половина 2"
+
+msgid "Brain fragment"
+msgstr "Фрагмент мозга"
+
+msgid "Head fragment"
+msgstr "Фрагмент головы"
+
+msgid "Brutality section"
+msgstr "Секция жестокости"
+
+msgid "Brutality anatomy"
+msgstr "Анатомия жестокости"
+
+msgid "Brutality jit warm-up"
+msgstr "Жестокость разминка"
+
+msgid "Brutality stock limb mesh upload incomplete"
+msgstr "Brutality: модель конечности загружена не полностью"
+
+msgid "Left arm"
+msgstr "Левая рука"
+
+msgid "Right arm"
+msgstr "Правая рука"
+
+msgid "Left leg"
+msgstr "Левая нога"
+
+msgid "Right leg"
+msgstr "Правая нога"
+
+msgid "Melee"
+msgstr "Мели"
+
+msgid "Brutality improves the chance to cleave on eligible melee hits."
+msgstr "Жестокость улучшает возможность расщеплять подходящие хиты ближнего боя."
+
+msgid "Cleave chance and combat effects"
+msgstr "Устранение шансов и боевых эффектов"
+
+msgid "Deal effective melee damage against challenging opponents."
+msgstr "Нанесите эффективный урон ближнему против соперников."
+
+msgid "Selected actor and replicated torso cuts."
+msgstr "Избранный актер и реплицированные порезы туловища."
+
+msgid "Select a character first."
+msgstr "Сначала выберите персонажа."
+
+msgid "Waiting for a progression snapshot."
+msgstr "В ожидании снимка прогрессии."
+
+msgid "Replicated wound and scar owners."
+msgstr "Воспроизводимые раны и шрамы владельцев."
+
+msgid "No remote wound snapshot."
+msgstr "Никакого дистанционного ранения."
+
+msgid "Brutality level (0-100)"
+msgstr "Уровень жестокости (0-100)"
+
+msgid "Select a character."
+msgstr "Выберите персонажа."
+
+msgid "Enter a level from 0 to 100."
+msgstr "Введите уровень от 0 до 100."
+
+msgid "Brutality stock robot scrap awaiting stock debris renderer"
+msgstr "Жестокость склада робота лома в ожидании рендеринга обломков акций"
+
+msgid "Brutality stock robot scrap found no installed mechanical meshes"
+msgstr "Жестокость склада робота лома не нашла установленных механических сеток"
+
+msgid "Sandbox hero melee damage (1-12)"
+msgstr "Повреждение песочницы героя ближнего боя (1-12)"
+
+msgid "Enter a damage multiplier between 1 and 12."
+msgstr "Введите умножитель повреждений между 1 и 12."
+
+msgid "Next Level:"
+msgstr "Следующий уровень:"
+
+
+msgid ".\nAt level 100: 95%."
+msgstr ".\nУровень 100: 95%."
+
+msgid "Combat effects"
+msgstr "Боевые последствия"
+
+msgid "20: Scalp wounds"
+msgstr "20: Чешуйчатые раны"
+
+msgid "40: Major head wounds, decapitation"
+msgstr "40: Основные раны головы, обезглавливание"
+
+msgid "60: Body cleaves"
+msgstr "60: Тело расщепляется"
+
+msgid "Fight capable enemies in melee"
+msgstr "Сражайтесь с способными врагами в ближнем бою"
+
+msgid "Stronger opponents improve experience"
+msgstr "Более сильные противники улучшают опыт"
+
+msgid "Helpless targets grant no experience"
+msgstr "Беспомощные цели не дают опыта"
+
+
+msgid "ReviewTarget Down"
+msgstr "Обсуждение Target Down"
+
+msgid "ReviewTarget Incapacitated"
+msgstr "Целевая недееспособность Target Incapacited"
+
+msgid "Scan target Down"
+msgstr "Сканировать цель вниз"
+
+msgid "Scan target Incapacitated"
+msgstr "Сканировать цель Недееспособный"
+
+msgid "ChooseMode RangedMode"
+msgstr "Выберите режим RangedMode"
+
+msgid "meitou tjobD"
+msgstr "Митю Джобд"
+
+msgid "Attack Target"
+msgstr "Цель атаки"
+
+msgid "Attack All"
+msgstr "Все атакуют"
+
+msgid "Attack Unprovoked"
+msgstr "Атака неспровоцированная"
+
+msgid "Attack body part..."
+msgstr "Нападение на часть тела..."
+
+msgid "Any body part"
+msgstr "Любая часть тела"
+
+msgid " — Attack"
+msgstr " Нападение"
+
+msgid "Cannibal Skav"
+msgstr "Каннибал Скав"
+
+msgid "Hive Queen"
+msgstr "Королева Улей"
+
+msgid "Hive Prince"
+msgstr "Принц улья"
+
+msgid "Hive Worker Drone"
+msgstr "Рабочий трутень улья"
+
+msgid "Hive Soldier Drone"
+msgstr "Улей Солдат Дрон"
+
+msgid "Hive Prince South Hive"
+msgstr "Принц Южный Улей"
+
+msgid "Hive Worker Drone South Hive"
+msgstr "Работник улья дрон южный улей"
+
+msgid "Hive Soldier Drone South Hive"
+msgstr "Солдат Дрон Южный Улей"
+
+msgid "Hive Worker South Hive"
+msgstr "Улей Работник Южный Улей"
+
+msgid "Hive Soldier South Hive"
+msgstr "Улей Солдат Южный Улей"
+
+msgid "Deadhive Worker"
+msgstr "Работник Deadhive"
+
+msgid "Deadhive Soldier"
+msgstr "Дэдхейв Солдат"
+
+msgid "Deadhive Prince"
+msgstr "Дэдхейм Принц"
+
+msgid "Alpha Fishman"
+msgstr "Альфа Фишман"
+
+msgid "King Fishman"
+msgstr "Король Фишман"
+
+
+
+
+msgid "Upper body"
+msgstr "Верхнее тело"
+
+msgid "Lower body"
+msgstr "Нижнее тело"
+
+msgid "Body half 1"
+msgstr "Тело наполовину 1"
+
+msgid "Body half 2"
+msgstr "Тело наполовину 2"
+
+
+
+msgid " — Lower body"
+msgstr " Нижнее тело"
+
+msgid "in vec4 vColour;"
+msgstr "в vec4 vColour;"
+
+msgid "if (flag(f, 524288u)) d.rgb *= vColour.rgb;"
+msgstr "если (flag(f, 524288u)) d.rgb *= vColour.rgB;"
+
+msgid "albedo = mix(albedo, v.rgb, vn.a);"
+msgstr "альбедо = микс (альбедо, v.rgb, vn.a);"
+
+msgid "vest(m.tex[9], m.tex[10], m.tex[11], flag(f, 2048u), m.shirtColour.rgb, m.diffuseChannel.x, uv, albedo, nm, gloss, skin, sheen);"
+msgstr "жилет (m.tex)[9]m.tex[10]m.tex[11], flag(f, 2048u), m.shirtColour.rgb, m.diffuseChannel.x, uv, albedo, nm, gloss, skin, sheen;"
+
+msgid "vest(m.tex[12], m.tex[13], m.tex[14], flag(f, 4096u), m.shirtColour.rgb, m.diffuseChannel.y, uv, albedo, nm, gloss, skin, sheen);"
+msgstr "жилет (m.tex)[12]m.tex[13]m.tex[14], flag(f, 4096u), m.shirtColour.rgb, m.diffuseChannel.y, uv, albedo, nm, gloss, skin, sheen;"
+
+msgid "vest(m.tex[15], m.tex[16], m.tex[17], flag(f, 8192u), m.shirtColour.rgb, m.diffuseChannel.z, uv, albedo, nm, gloss, skin, sheen);"
+msgstr "жилет (m.tex)[15]m.tex[16]m.tex[17], flag(f, 8192u), m.shirtColour.rgb, m.diffuseChannel.z, uv, albedo, nm, gloss, skin, sheen;"
+
+msgid "brutalityTear(m.alphaChannel.x, m.alphaChannel.y)"
+msgstr "брутальностьTear (m.alphaChannel.x, m.alphaCannel.y)"
+
+msgid "brutalityTear(m.alphaChannel.z, m.alphaChannel.w)"
+msgstr "брутальностьTear (m.alphaChannel.z, m.alphaCannel.w)"
+
+msgid "brutalityTear(m.colour1.w, m.colour2.z)"
+msgstr "брутальностьTear (m.colour1.w, m.colour2.z)"
+
+msgid "inout float vestCover)"
+msgstr "наружный поплавковый жилет"
+
+msgid "vn.a *= brutalityVestCoverage(uv, tear);\n"
+msgstr "vn.a *= зверствоVestCoverage(uv, слеза);\n"
+
+msgid "uv, albedo"
+msgstr "Альбедо, альбедо"
+
+msgid "Brutality painted ground mesh"
+msgstr "Жестокость раскрашенной сетки"
+
+msgid "Brutality ground weapon"
+msgstr "Зверское наземное оружие"
+
+msgid "punch-through lining"
+msgstr "сквозная подкладка"
+
+msgid "Brutality stock vest tear ready"
+msgstr "Жестокие жилеты готовы"
+
+msgid "Head half"
+msgstr "Голова наполовину"
+
+msgid "Severed head"
+msgstr "отрезанная голова"
+
+msgid "Brutality stock wound upload incomplete"
+msgstr "Брутальный запас раны загружается неполным"
+
+msgid "Select a living person."
+msgstr "Выберите живого человека."
+
+msgid "Severed fingers and toes is off in the mod settings."
+msgstr "Отрезанные пальцы рук и ног выключены в настройках мода."
+
+msgid "Fingers and toes restored for the selection."
+msgstr "Пальцы и пальцы восстановлены для выбора."
+
+msgid "Enter alone cuts one more at random. Type broken to break instead, a hex mask or all (bits 0-4 left thumb or big toe to little, 5-9 right), or restore."
+msgstr "Один вход режет еще один наугад. Вместо этого введите сломанную, чтобы сломать, шестигранную маску или все (биты 0-4 левым пальцем или большим пальцем до малого, 5-9 правым) или восстановите."
+
+
+
+msgid "Brutality liquid and electrical effects"
+msgstr "Жестокие жидкие и электрические эффекты"
+
+msgid "Brutality white"
+msgstr "Жестокий белый"
+
+msgid "Brutality "
+msgstr "жестокость "
+
+msgid "Brutality bowel tissue"
+msgstr "Жестокость тканей кишечника"
+
+msgid "Brutality effects"
+msgstr "Последствия жестокости"
+
+msgid "Brutality effect reactive mask"
+msgstr "Эффект жестокости реактивная маска"
+
+msgid "meitou container "
+msgstr "Контейнер Meitou "
+
+msgid "Brutality stock fragment contacted native ragdoll"
+msgstr "Жестокость стокового фрагмента связалась с родной рэгдоллой"
+
+
+msgid "Brutality burst: reused prepared exterior and shards"
+msgstr "Жестокость лопнула: повторно используются готовые экстерьер и осколки"
+
+msgid "Brutality head burst preparation: "
+msgstr "Жестокая подготовка головы к взрыву: "
+
+msgid "Brutality splatter: "
+msgstr "Брутальный брызг: "
+
+msgid "Brutality body"
+msgstr "Тело жестокости"
+
+
+
+msgid "#version 450\n"
+msgstr "#версия 450\n"
+
+msgid ", motion ? MotionIn : "
+msgstr "Движения? Движения: "
+
+msgid ", motion ? MotionBuf : "
+msgstr "Движения? MotionBuf : "
+
+msgid "Gore preview (torso, vertical, head, limb, severe, chest, stomach)"
+msgstr "Гор предварительный просмотр (торс, вертикальная, голова, конечность, тяжелая, грудь, живот)"
+
+msgid "Use torso, vertical, head 0-2, limb 0-3, severe 0-5, chest 0-5 or stomach 0-5 (3-5 kill the target)."
+msgstr "Используйте туловище, вертикальную, головку 0-2, конечность 0-3, тяжелую 0-5, грудь 0-5 или желудок 0-5 (3-5 убить цель)."
+
+msgid "The preview variant is outside its range."
+msgstr "Вариант предварительного просмотра находится за пределами своего диапазона."
+
+
+
+msgid "Cleave chance on eligible hits: "
+msgstr "Удалите шанс на подходящие хиты: "
+
+msgid "Head fragment 1"
+msgstr "Фрагмент головы 1"
+
+msgid "Head fragment 2"
+msgstr "Фрагмент головы 2"
+
+msgid "Body fragment"
+msgstr "Фрагмент тела"
+
+msgid "Front body half"
+msgstr "Передняя половина"
+
+msgid "Back body half"
+msgstr "Половина спины"
+
+msgid "Center"
+msgstr "Центр"
+
+msgid "BRUTALITY"
+msgstr "Брутальность"
+
+msgid "Select a character to see their training."
+msgstr "Выберите персонажа, чтобы увидеть его обучение."
+
+msgid "40: Major head wounds and decapitation"
+msgstr "40: Основные раны головы и обезглавливание"
+
+msgid "Train against capable enemies in melee."
+msgstr "Поезд против способных врагов в ближнем бою."
+
+msgid "Helpless targets grant no experience."
+msgstr "Беспомощные цели не дают никакого опыта."
+
+msgid "Hide this button in Settings > Mods > Brutality."
+msgstr "Спрячьте эту кнопку в настройках > Моды > Жестокость."
+
+msgid "Body-part names (Alt)"
+msgstr "Имена частей тела (Alt)"
+
+msgid "Skill on the button"
+msgstr "Навыки на кнопке"
+
+msgid "Left "
+msgstr "Левый "
+
+msgid "Right "
+msgstr "Правильно. "
+
+msgid "Brutality gore (restart required)"
+msgstr "Кровавые эффекты Brutality (нужен перезапуск)"

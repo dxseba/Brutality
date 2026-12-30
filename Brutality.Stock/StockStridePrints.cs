@@ -245,7 +245,12 @@ internal static class StockStridePrints
 
     static void AfterUpdate(object __instance, TerrainDecalStore? store)
     {
-        if (deposit is null || !Enabled() || store is null || getTrails!(__instance) is not { Count: > 0 } trails) return;
+        if (deposit is null || !Enabled() || store is null || getTrails!(__instance) is not { } trails) return;
+        if (trails.Count == 0)
+        {
+            if (walkers.Count > 0) walkers.Clear();
+            return;
+        }
         try
         {
             long tick = getTick!(__instance);

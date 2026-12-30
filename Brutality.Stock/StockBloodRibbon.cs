@@ -163,9 +163,47 @@ internal sealed unsafe class StockBloodRibbon : IDisposable
     readonly UniformHandle reflectUniform, pullUniform;
     readonly UniformHandle viewProjection, eyeUniform, lightDir, time, bloodColour, sunColour, ambientSky, ambientGround;
     readonly VertexArrayBindings attributes;
+    internal sealed class StripBatches
+    {
+        public readonly Dictionary<Vector3, List<BloodRibbonVertex>> Groups = [];
+        public readonly List<Vector3> Order = [];
+
+        public void Build(IReadOnlyList<BloodRibbonStrip> strips, Vector3 eye)
+        {
+            Order.Clear();
+            foreach (var pair in Groups) pair.Value.Clear();
+
+            // Index loop avoids boxing List<BloodRibbonStrip>.Enumerator through IReadOnlyList on every frame.
+            for (int s = 0; s < strips.Count; s++)
+            {
+                var strip = strips[s];
+                int n = Math.Min(strip.Count, strip.Vertices.Length);
+                if (n < 4) continue;
+                if (!Groups.TryGetValue(strip.Colour, out var rows))
+                    Groups.Add(strip.Colour, rows = []);
+                // Record the colour on its first valid strip each frame so reused group lists draw on subsequent frames.
+                if (rows.Count == 0)
+                    Order.Add(strip.Colour);
+                else
+                {
+                    rows.Add(rows[^1]);
+                    var first = strip.Vertices[0];
+                    first.Position -= eye;
+                    rows.Add(first);
+                    if ((rows.Count & 1) != 0) rows.Add(first);   // keep each strip's winding even (culling is off, but the strip order stays)
+                }
+                for (int i = 0; i < n; i++)
+                {
+                    var v = strip.Vertices[i];
+                    v.Position -= eye;   // relative to the eye
+                    rows.Add(v);
+                }
+            }
+        }
+    }
+
     readonly Dictionary<AttachmentFormats, GpuPipeline> pipelines = [];
-    readonly Dictionary<Vector3, List<BloodRibbonVertex>> groups = [];
-    readonly List<Vector3> groupOrder = [];
+    readonly StripBatches batches = new();
     readonly GpuBufferBinding[] bindings = new GpuBufferBinding[4];
 
     /// <summary>
@@ -230,37 +268,11 @@ internal sealed unsafe class StockBloodRibbon : IDisposable
         program.Set(pullUniform, StockBloodRivers.Pull);
         // The strips of one colour joined into one draw (a repeated vertex at each join makes degenerate triangles between them): a big fight's
         // hundreds of pools are a few draws, not one each. Reuse group buffers and keep first-seen colour order, as GroupBy did, without LINQ per frame.
-        groupOrder.Clear();
-        foreach (var pair in groups) pair.Value.Clear();
+        batches.Build(strips, eye);
 
-        foreach (var strip in strips)
+        foreach (var colour in batches.Order)
         {
-            if (!groups.TryGetValue(strip.Colour, out var rows))
-            {
-                groups.Add(strip.Colour, rows = []);
-                groupOrder.Add(strip.Colour);
-            }
-            int n = Math.Min(strip.Count, strip.Vertices.Length);
-            if (n < 4) continue;
-            if (rows.Count > 0)
-            {
-                rows.Add(rows[^1]);
-                var first = strip.Vertices[0];
-                first.Position -= eye;
-                rows.Add(first);
-                if ((rows.Count & 1) != 0) rows.Add(first);   // keep each strip's winding even (culling is off, but the strip order stays)
-            }
-            for (int i = 0; i < n; i++)
-            {
-                var v = strip.Vertices[i];
-                v.Position -= eye;   // relative to the eye
-                rows.Add(v);
-            }
-        }
-
-        foreach (var colour in groupOrder)
-        {
-            var rows = groups[colour];
+            var rows = batches.Groups[colour];
             if (rows.Count < 4) continue;
 
             var buffer = gpu.Frame.WriteConstants(MemoryMarshal.AsBytes(CollectionsMarshal.AsSpan(rows)), 16);

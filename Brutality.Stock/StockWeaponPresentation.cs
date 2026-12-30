@@ -26,6 +26,8 @@ internal sealed class StockWeaponPresentation
     readonly Func<object, object?> session, contentAssets, graphicsOptions, loadedAssets, assetParts, rendererGet, rigsGet;
     readonly Func<object, bool> blood;
     readonly List<long> staleKeys = [];
+    readonly HashSet<long> visibleKeys = [];
+    readonly HashSet<Key> activeVariantKeys = [];
     readonly bool trace = Environment.GetEnvironmentVariable("MEITOU_BRUTALITY_TRACE_HITS") == "1";
 
     readonly record struct Key(CharacterAppearance Original, string Pigments);
@@ -142,7 +144,7 @@ internal sealed class StockWeaponPresentation
                 if (variant is not null && display.Variants[request.Key] is not null)
                     list.Add(item with { Key = variant.StagingKey, Appearance = variant.Look, Hidden = true });
             }
-            else if (display.Pending is null && MakeRoomForVariant(display)
+            else if (display.Pending is null && MakeRoomForVariant(display, list, count)
                 && StockHeadMeshes.CanCreate && rigsGet(chars) is CharacterRigs stockRigs)
             {
                 var cancel = new CancellationTokenSource();
@@ -185,32 +187,51 @@ internal sealed class StockWeaponPresentation
         display.Touched[pending.Request.Key] = display.Clock;
     }
 
-    /// <summary>True when a new variant slot is free; at the cap, evicts the least recently used variant not shown on screen and retires it.</summary>
-    static bool MakeRoomForVariant(Display display)
+    /// <summary>True when a new variant slot is free; at the cap, evicts the least recently used variant not visible this frame and retires it.</summary>
+    bool MakeRoomForVariant(Display display, CharacterDrawList list, int visibleCount)
     {
         if (display.Variants.Count < MaximumVariants) return true;
+        visibleKeys.Clear();
+        activeVariantKeys.Clear();
+        int limit = Math.Min(visibleCount, list.Items.Count);
+        for (int i = 0; i < limit; i++)
+        {
+            var item = list.Items[i];
+            if (item.Hidden) continue;
+            visibleKeys.Add(item.Key);
+            if (display.ByKey.TryGetValue(item.Key, out var stain) && ReferenceEquals(item.Appearance, stain.Appearance)
+                && requests.TryGetValue(stain, out var req))
+                activeVariantKeys.Add(req.Key);
+        }
+        foreach (var pair in display.Shown)
+            if (visibleKeys.Contains(pair.Key))
+                activeVariantKeys.Add(pair.Value.Request.Key);
+
         bool found = false;
         Key oldestKey = default;
         Variant? oldestVariant = null;
         long oldestStamp = long.MaxValue;
         foreach (var pair in display.Variants)
         {
-            if (InUse(display, pair.Key)) continue;
+            if (activeVariantKeys.Contains(pair.Key)) continue;
             long stamp = display.Touched.GetValueOrDefault(pair.Key, 0);
+            if (stamp == display.Clock) continue;
             if (stamp < oldestStamp) { found = true; oldestStamp = stamp; oldestKey = pair.Key; oldestVariant = pair.Value; }
         }
+        visibleKeys.Clear();
+        activeVariantKeys.Clear();
         if (!found) return false;
         display.Variants.Remove(oldestKey);
         display.Touched.Remove(oldestKey);
+        // Drop off-screen Shown entries referencing the evicted variant so a returning character cannot fall back to a retired look.
+        staleKeys.Clear();
+        foreach (var pair in display.Shown)
+            if (EqualityComparer<Key>.Default.Equals(pair.Value.Request.Key, oldestKey))
+                staleKeys.Add(pair.Key);
+        foreach (long key in staleKeys) display.Shown.Remove(key);
+        staleKeys.Clear();
         if (oldestVariant is not null) StockHeadMeshes.Retire(oldestVariant.Look);
         return true;
-    }
-
-    static bool InUse(Display display, Key key)
-    {
-        foreach (var pair in display.Shown)
-            if (EqualityComparer<Key>.Default.Equals(pair.Value.Request.Key, key)) return true;
-        return false;
     }
 
     void Reset(object host)

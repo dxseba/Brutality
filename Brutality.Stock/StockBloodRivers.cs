@@ -199,6 +199,7 @@ internal sealed class StockBloodRivers
     readonly List<(Vector2 At, float Radius, uint Colour, float Wet)> _films = [];
     readonly List<(Vector2 At, float Radius, uint Colour, float Wet)> _keptFilms = [];
     readonly Dictionary<(int, int), List<int>> _filmGrid = [];
+    readonly Stack<List<int>> _filmCellPool = [];
     readonly List<BloodRibbonStrip> _filmStripPool = [];
     Comparison<(Vector2 At, float Size, uint Colour, float Reach, float Life)>? _poolSort;
     Vector2 _sortCentre;
@@ -248,6 +249,13 @@ internal sealed class StockBloodRivers
     {
         _rivers.Clear();
         _resting.Clear();
+        _filmGrid.Clear();
+        _filmCellPool.Clear();
+        _filmStripPool.Clear();
+        _nearPools.Clear();
+        _seenPools.Clear();
+        _films.Clear();
+        _keptFilms.Clear();
         _clock = _nextScan = 0;
     }
 
@@ -382,16 +390,29 @@ internal sealed class StockBloodRivers
 
         // A pool lying within a bigger one of its colour is left out: two films there stacked into a darker patch with the smaller's rim showing.
         // Decided by the pools alone (not the camera), so a film does not come and go as the view moves.
-        foreach (var cell in _filmGrid.Values) cell.Clear();
+        _filmGrid.Clear();
         for (int i = 0; i < _films.Count; i++)
         {
             var key = ((int)MathF.Floor(_films[i].At.X / 4), (int)MathF.Floor(_films[i].At.Y / 4));
-            if (!_filmGrid.TryGetValue(key, out var cell)) _filmGrid[key] = cell = [];
+            if (!_filmGrid.TryGetValue(key, out var cell)) _filmGrid[key] = cell = _filmCellPool.Count > 0 ? _filmCellPool.Pop() : [];
             cell.Add(i);
         }
         _keptFilms.Clear();
         foreach (var f in _films)
             if (!InsideFilm(f)) _keptFilms.Add(f);
+        int activeCells = _filmGrid.Count;
+        foreach (var cell in _filmGrid.Values)
+        {
+            cell.Clear();
+            _filmCellPool.Push(cell);
+        }
+        _filmGrid.Clear();
+        // Release surplus pooled cell lists after leaving a dense area so camera travel does not retain peak list count.
+        if (_filmCellPool.Count > Math.Max(64, activeCells * 2))
+        {
+            int keep = Math.Max(64, activeCells);
+            while (_filmCellPool.Count > keep) _filmCellPool.Pop();
+        }
 
         int filmSlot = 0;
         foreach (var (at, radius, colour, wet) in _keptFilms)

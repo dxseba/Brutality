@@ -1,3 +1,9 @@
+# [MeitouClient] Brutality - gore and dismemberment
+
+**[Report a bug or suggest a fix](https://github.com/dxseba/Brutality/issues/new) · [Open issues](https://github.com/dxseba/Brutality/issues) · [Submit a pull request](https://github.com/dxseba/Brutality/compare)**
+
+[Steam Workshop](https://steamcommunity.com/sharedfiles/filedetails/?id=3838915159)
+
 # Brutality
 
 A gore code mod for [MeitouClient](https://github.com/VlcekM/MeitouClient), the open Kenshi engine. It ships as one DLL loaded by the
@@ -9,7 +15,7 @@ stock code mod loader; it does not change the engine. GPL-3.0-or-later, as Meito
 
 ## Build
 
-This repository holds the mod only. Clone MeitouClient (currently `7379edb60`, .NET 11) next to it, or point the build at a checkout:
+This repository holds the mod only. Clone MeitouClient (.NET 11) next to it, or point the build at a checkout:
 
 ```powershell
 dotnet build Brutality.Stock/Meitou.Brutality.Stock.csproj -c Release -p:MeitouClientPath=C:/path/to/MeitouClient

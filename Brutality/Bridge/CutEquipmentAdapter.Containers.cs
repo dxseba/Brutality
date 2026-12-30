@@ -36,7 +36,8 @@ public sealed partial class CutEquipmentAdapter
         harmony.Patch(AccessTools.Method(typeof(FixtureRegistry), nameof(FixtureRegistry.WriteBuilding)), postfix: new HarmonyMethod(typeof(CutEquipmentAdapter), nameof(BuildingContainersWritten)));
         harmony.Patch(AccessTools.Method(kit.Assembly.GetType("Meitou.Simulation.Saving.ShopSave", throwOnError: true)!, "Write"), postfix: new HarmonyMethod(typeof(CutEquipmentAdapter), nameof(ShopContainerWritten)));
         harmony.Patch(AccessTools.Method(serializer, "Write"), postfix: new HarmonyMethod(typeof(CutEquipmentAdapter), nameof(ContainerWritten)));
-        harmony.Patch(AccessTools.Method(serializer, "Read"), prefix: new HarmonyMethod(typeof(CutEquipmentAdapter), nameof(ContainerReadPrefix)),
+        harmony.Patch(AccessTools.Method(serializer, "Read",
+            [typeof(string), typeof(Inventory), typeof(ItemFactory), typeof(Func<string, int>), typeof(IReadOnlyList<ContainerSection>)]), prefix: new HarmonyMethod(typeof(CutEquipmentAdapter), nameof(ContainerReadPrefix)),
             finalizer: new HarmonyMethod(typeof(CutEquipmentAdapter), nameof(ContainerReadFinalizer)));
         harmony.Patch(AccessTools.Method(serializer, "Fill"), prefix: new HarmonyMethod(typeof(CutEquipmentAdapter), nameof(ContainerFillPrefix)),
             finalizer: new HarmonyMethod(typeof(CutEquipmentAdapter), nameof(ContainerFillFinalizer)));

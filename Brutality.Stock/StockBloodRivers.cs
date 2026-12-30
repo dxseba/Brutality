@@ -391,24 +391,35 @@ internal sealed class StockBloodRivers
         {
             float seed = (at.X * 0.37f + at.Y * 0.71f) % 6.283f;
             // Concentric rings that follow the ground, so its bumps between the middle and the rim do not show through a flat fan.
-            const int rings = 4;
+            // Keep the full mesh close up. Distant films still replace their decal, with fewer terrain samples and strips.
+            float distance2 = Vector2.DistanceSquared(at, centre);
+            int rings = distance2 > 160 * 160 ? 1 : distance2 > 70 * 70 ? 2 : 4;
+            int sides = rings == 4 ? WetSides : rings == 2 ? 18 : 12;
+            BloodRibbonVertex[]? previous = null;
+            float centreHeight = height(at.X, at.Y) + PoolLift;
             for (int k = 0; k < rings; k++)
             {
-                var vertices = new BloodRibbonVertex[(WetSides + 1) * 2];
-                for (int i = 0; i <= WetSides; i++)
+                var vertices = new BloodRibbonVertex[(sides + 1) * 2];
+                for (int i = 0; i <= sides; i++)
                 {
-                    float a = i * MathF.Tau / WetSides;
+                    float a = i * MathF.Tau / sides;
                     // A lobed rim, as a splash of blood spreads.
                     float rim = radius * (0.86f + 0.1f * MathF.Sin(a * 3 + seed) + 0.06f * MathF.Sin(a * 5 - seed * 2));
                     var dir = new Vector2(MathF.Cos(a), MathF.Sin(a));
                     for (int edge = 0; edge < 2; edge++)
                     {
+                        if (edge == 0 && previous is not null)
+                        {
+                            vertices[i * 2] = previous[i * 2 + 1];
+                            continue;
+                        }
                         float t = (k + edge) / (float)rings;
                         var p = at + dir * (rim * t);
-                        vertices[i * 2 + edge] = new BloodRibbonVertex(new Vector3(p.X, height(p.X, p.Y) + PoolLift, p.Y), t, a * radius, Vector2.Zero, wet);
+                        vertices[i * 2 + edge] = new BloodRibbonVertex(new Vector3(p.X, t == 0 ? centreHeight : height(p.X, p.Y) + PoolLift, p.Y), t, a * radius, Vector2.Zero, wet);
                     }
                 }
 
+                previous = vertices;
                 strips.Add(new BloodRibbonStrip(vertices, vertices.Length, Colour(colour)));
             }
         }

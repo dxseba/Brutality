@@ -36,7 +36,7 @@ internal static class StockTorsoMarkerFilter
     static IEnumerable<CodeInstruction> Filter(IEnumerable<CodeInstruction> instructions)
     {
         var code = instructions.ToList();
-        var getter = AccessTools.PropertyGetter(typeof(CharacterSnapshot), nameof(CharacterSnapshot.Appearance))
+        var getter = AccessTools.Method(typeof(CharacterSnapshot), nameof(CharacterSnapshot.DrawnLook))
             ?? throw new MissingMethodException(nameof(CharacterSnapshot.Appearance));
         var reads = code.Select((instruction, index) => (instruction, index)).Where(item => item.instruction.Calls(getter)).ToArray();
         if (reads.Length == 0 || reads.Any(read => read.instruction.blocks.Count != 0))
@@ -57,7 +57,7 @@ internal static class StockTorsoMarkerFilter
     static readonly CharacterAppearance ProxyLook =
         (CharacterAppearance)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(CharacterAppearance));
 
-    static CharacterAppearance? MarkerLook(CharacterSnapshot actor, object host) => actor.Appearance
+    static CharacterAppearance? MarkerLook(CharacterSnapshot actor, object host) => actor.DrawnLook()
         ?? (session?.GetValue(StockHostParts.Host(host)) is WorldSession shown && StockTorsoProxies.For(shown.World)?.Frame.TryOwner(actor.Id, out _) == true
             ? ProxyLook : null);
 }

@@ -1,0 +1,55 @@
+Brutality 24.1.7 - MeitouClient 0.59.2
+- Keep a backup of player Brutality XP in character stats for imports. Save once with this update before importing. Reduce repeated progression writes and temporary allocations.
+
+Brutality 24.1.6 - MeitouClient 0.55.1
+- Fix missing scars, wounds and bruises on co-op clients by syncing their visual state from the server. Update the server and all clients together and restart Meitou.
+- Verified matching wound and scar data on two co-op clients with TimeLight Bounce 1.1.6 enabled. Source included in source.zip.
+
+Brutality 24.1.5 - MeitouClient 0.55.1
+- Improve compatibility with TimeLight Bounce by marking generated meshes as overlays and isolating vertex and index buffers during mesh preparation. Tested combat, saving and reloading with TimeLight Bounce 1.1.6. The reported intermittent armor distortion and crash were not reproduced. Restart Meitou after updating.
+
+Brutality 24.1.4 - MeitouClient 0.55.1
+- Fix blank brutality-xp output in single player by reading the local progression snapshot. Verified melee XP gain and save/reload persistence. No change to XP rates or save format.
+
+Brutality 24.1.3 - MeitouClient 0.51.0
+- Intercept pooled mesh reads for wounds, scars and cuts.
+
+Brutality 24.1.2 - MeitouClient 0.48.0 compatibility
+Keep saved limb cut shapes when resaving immediately after load, even while paused.
+Capture severed torso and organ data during in-game saves and autosaves. Parallel platoon writers now share the current world's capture. Preserve the existing progression format.
+Restore generated mesh recycling, torso fragments, garment tears, descending attacks and body-part aiming on 0.48.0.
+Restart Meitou after updating. Use matching builds on the server and clients.
+
+Brutality 24.1.1 - Save stability
+Synchronized character progression lookup, save capture, restore and state hashing to prevent concurrent changes to the saved XP dictionary. Existing save format unchanged. Verified two automatic saves and a reload on both Meitou 0.46.2 and 0.47.1.
+Restart Meitou after updating. If a save error mentions StockProgression.ForCold, check for an older local copy of Brutality. Use matching versions on the server and all clients. Updated source.zip included.
+
+Brutality 24.1.0 - MeitouClient 0.46.2 multiplayer preview
+Server-authoritative progression and remote skill display. PvP XP survives reconnect. Replicate torso, limb and head cuts and prevent duplicate head fragments. Body-part targeting is co-op only. Fragment poses can vary, especially indoors. Persistence of cut corpses after loading is unconfirmed.
+Install matching builds on the server and all clients. Restart after updating. Updated source.zip included.
+
+Brutality 24.0.4 - Meitou parallel save fix
+Synchronize character handle updates for progression and wounds during parallel platoon capture. Snapshot saved rows before serialization. Existing save format unchanged. Restart the game after updating.
+
+Brutality 24.0.3 - Meitou 0.44.1 and 0.45 compatibility
+Use the native skeleton for torso cuts when physics mods append extra bones.
+Restore tissue vertex colours on clients with the new vertex shader signature.
+Fix startup by supporting the optional portrait and handle arguments when saving cut corpses. Keep support for older clients.
+
+Brutality 24.0.1 - Meitou 0.39.1 and LEAF compatibility
+Restore torso bisection when LEAF loads first by resolving generated meshes in the asset locator. Support the renamed order lookup on 0.39.1 and the previous name on 0.37.0.
+
+Brutality - MeitouClient 0.37.0
+Rebuilt for MeitouClient 0.37.0 and updated the minimum client version. Updated head physics, torso rendering and debug skill edits. Unrestricted gore shows the effective chance and permits lethal blade thrusts dealing at least full part HP in cut damage. Reduced mesh budgets and parallel geometry work. Updated source.zip.
+
+2026-12-15 - Meitou 0.29.0
+Brutality now appears under Melee in the Combat column in both Meitou and Faithful. The mod retains its XP curve and Faithful description.
+
+Brutality - MeitouClient 0.29.0
+Rebuilt for MeitouClient 0.29.0 and updated the minimum client version. Updated source.zip.
+
+Brutality - gore and dismemberment — MeitouClient 0.28.1
+Rebuilt Brutality.dll for MeitouClient 0.28.1. Requires 0.28.1 or later. Included the C# project and build instructions in source.zip.
+Updated capture, container, HUD, shader and debris integration. Wet pools reuse terrain samples and simplify distant meshes.
+
+This update was prepared with assistance from OpenAI Codex (GPT-6).

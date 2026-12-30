@@ -1,8 +1,13 @@
 {
   "id": "dxseba.brutality.stock",
-  "version": "24.0.0",
-  "apiVersion": 1,
-  "assemblies": ["Brutality.dll"],
+  "version": "24.1.7",
+  "apiVersion": 9,
+  "gameVersion": ">=0.46.2",
+  "assemblies": [
+    "Brutality.dll"
+  ],
   "entry": "Meitou.Brutality.BrutalityMod",
-  "characterSurface": { "file": "wounds.glsl" }
+  "characterSurface": {
+    "file": "wounds.glsl"
+  }
 }

@@ -88,7 +88,7 @@ public sealed class BrutalityMod : IMod
         [Setting("Brutality (restart required)", Hint = "Enables Brutality progression, advanced wounds and extra combat effects.")]
         public bool Enabled { get; set; } = true;
 
-        [Setting("Gore without progression", Hint = "On: every fighter has all the gore from the start (decapitations, cleaves, head bursts), as at Brutality 100. Off: gore unlocks as the Brutality skill rises.")]
+        [Setting("Gore without progression", Hint = "On: effects use level 100 while the skill still trains normally. Lethal torso slashes and blade thrusts dealing at least full torso part HP in cut damage can cleave. Keep Brutality enabled.")]
         public bool GoreWithoutProgression { get; set; }
 
         [Setting("Brutality button on the HUD",

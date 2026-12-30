@@ -23,7 +23,15 @@ internal static class StockHeadMeshes
     const int ForegroundMeshLimit = 1560;
     const long ForegroundByteLimit = 704L * 1024 * 1024;
     const int ProcessMeshLimit = 2000;
-    const long ProcessByteLimit = 896L * 1024 * 1024;
+    // Vertex copies, poses and rendering resources also use memory outside the mesh estimate.
+    static readonly long ProcessByteLimit = Math.Clamp(GC.GetGCMemoryInfo().TotalAvailableMemoryBytes / 32,
+        128L << 20, 896L << 20);
+
+    static bool UnderPressure()
+    {
+        var info = GC.GetGCMemoryInfo();
+        return info.HighMemoryLoadThresholdBytes > 0 && info.MemoryLoadBytes >= info.HighMemoryLoadThresholdBytes;
+    }
 
     enum Surface { Skin, Wound, Anatomy, Section, Bruise, Equipment, WeaponBlood, GroundWeapon, Flesh }
 
@@ -42,7 +50,8 @@ internal static class StockHeadMeshes
     static readonly MethodInfo? setHeadless = AccessTools.PropertySetter(typeof(CharacterAppearance), nameof(CharacterAppearance.Headless));
     static readonly MethodInfo? setHiddenLimbs = AccessTools.PropertySetter(typeof(CharacterAppearance), nameof(CharacterAppearance.HiddenLimbs));
     static readonly MethodInfo? setHiddenParts = AccessTools.PropertySetter(typeof(CharacterAppearance), nameof(CharacterAppearance.HiddenParts));
-    static readonly MethodInfo readFile = AccessTools.Method(typeof(OgreMeshReader), nameof(OgreMeshReader.ReadFile), [typeof(string)]);
+    static readonly MethodInfo readFile = AccessTools.Method(typeof(OgreMeshReader), nameof(OgreMeshReader.ReadFile), [typeof(string), typeof(bool)])
+        ?? AccessTools.Method(typeof(OgreMeshReader), nameof(OgreMeshReader.ReadFile), [typeof(string)]);
     static MethodInfo? woundMaterial;
     static ConstructorInfo? anatomyMaterialConstructor;
     static FieldInfo? vertexColoured, doubleSided, description;
@@ -65,6 +74,10 @@ internal static class StockHeadMeshes
         try
         {
             context.Harmony.Patch(findMesh, prefix: Patch(nameof(FindMeshPrefix)));
+            // LEAF can compile CharacterContent.Build before our hook is installed and inline
+            // the FindMesh wrapper. Resolve synthetic paths at the underlying locator too.
+            context.Harmony.Patch(AccessTools.Method(typeof(AssetLocator), nameof(AssetLocator.FindMesh), [typeof(string)]),
+                prefix: Patch(nameof(FindMeshPrefix)));
             context.Harmony.Patch(AccessTools.Method(typeof(CharacterRigs), nameof(CharacterRigs.BodySkeletonName)), prefix: Patch(nameof(BodySkeletonPrefix)));
             context.Harmony.Patch(AccessTools.Method(typeof(CharacterRigs), nameof(CharacterRigs.For), [typeof(CharacterAppearance)]),
                 prefix: Patch(nameof(WoundPoseSourcePrefix)));
@@ -127,7 +140,7 @@ internal static class StockHeadMeshes
         get
         {
             lock (admission)
-                return installed && retainedMeshes < MeshLimit && retainedBytes < ByteLimit &&
+                return installed && !UnderPressure() && retainedMeshes < MeshLimit && retainedBytes < ByteLimit &&
                     committedMeshes < ProcessMeshLimit && totalBytes < ProcessByteLimit;
         }
     }
@@ -219,7 +232,7 @@ internal static class StockHeadMeshes
             if (cost.Meshes <= 0 || cost.Meshes > MeshLimit || cost.Bytes > ByteLimit) return Capacity.TooLarge;
             if (cost.Meshes > (foreground ? ForegroundMeshLimit : MeshLimit) - retainedMeshes
                 || cost.Bytes > (foreground ? ForegroundByteLimit : ByteLimit) - retainedBytes) return Capacity.LiveLimit;
-            if (cost.Meshes > ProcessMeshLimit - committedMeshes || cost.Bytes > ProcessByteLimit - totalBytes) return Capacity.PendingRetirement;
+            if (UnderPressure() || cost.Meshes > ProcessMeshLimit - committedMeshes || cost.Bytes > ProcessByteLimit - totalBytes) return Capacity.PendingRetirement;
             return Capacity.Available;
         }
     }
@@ -326,7 +339,7 @@ internal static class StockHeadMeshes
             Fade();
             if (count == 0 && !materialOnly || retainedMeshes + count > (foreground ? ForegroundMeshLimit : MeshLimit)
                 || bytes > (foreground ? ForegroundByteLimit : ByteLimit) - retainedBytes ||
-                committedMeshes + count > ProcessMeshLimit || bytes > ProcessByteLimit - totalBytes) return null;
+                UnderPressure() || committedMeshes + count > ProcessMeshLimit || bytes > ProcessByteLimit - totalBytes) return null;
             string[] paths = new string[count];
             int index = 0;
             if (body is not null)
@@ -383,8 +396,8 @@ internal static class StockHeadMeshes
         long bytes = EstimateBytes(mesh);
         lock (admission)
         {
-            if (retainedMeshes >= MeshLimit || bytes > ByteLimit - retainedBytes
-                || groundCommittedMeshes >= ProcessMeshLimit || bytes > ProcessByteLimit - groundCommittedBytes) return null;
+            if (UnderPressure() || retainedMeshes >= MeshLimit || bytes > ByteLimit - retainedBytes
+                || groundCommittedMeshes >= ProcessMeshLimit || bytes > ProcessByteLimit / 4 - groundCommittedBytes) return null;
             string path = MeshPath(++nextKey);
             meshes[path] = new(mesh, null, Surface.GroundWeapon, original);
             retainedMeshes++;
@@ -490,7 +503,9 @@ internal static class StockHeadMeshes
         return bytes;
     }
 
-    static string MeshPath(long id) => FormattableString.Invariant($"{PathPrefix}{id}.mesh");
+    // These are already skinned render layers. TimeLight Bounce treats anonymous
+    // worn meshes as cloth, but leaves explicitly named overlays on their original bones.
+    static string MeshPath(long id) => FormattableString.Invariant($"{PathPrefix}overlay_{id}.mesh");
     static bool IsSynthetic(string path) => path.StartsWith(PathPrefix, StringComparison.OrdinalIgnoreCase);
     /// <summary>A generated bruise, scar or blood-run overlay mesh (the "skin bruise" surface).</summary>
     internal static bool IsBruise(string path) => IsSynthetic(path) && meshes.TryGetValue(path, out var entry) && entry.Surface == Surface.Bruise;
@@ -645,13 +660,13 @@ internal static class StockHeadMeshes
 
     static OgreMesh CopyForPreparation(OgreMesh source)
     {
-        // Stock welding changes vertex descriptors, indices, bone assignments and poses. Its replacements leave raw buffers intact.
+        // Keep the cached geometry immutable even when a mesh hook edits weights in place.
         static OgreVertexData? CopyVertices(OgreVertexData? data)
         {
             if (data is null) return null;
             var copy = new OgreVertexData { VertexCount = data.VertexCount };
             copy.Elements.AddRange(data.Elements);
-            foreach (var (index, buffer) in data.Buffers) copy.Buffers[index] = buffer;
+            foreach (var (index, buffer) in data.Buffers) copy.Buffers[index] = new OgreVertexBuffer(buffer.VertexSize, (byte[])buffer.Data.Clone());
             return copy;
         }
 
@@ -665,7 +680,7 @@ internal static class StockHeadMeshes
         {
             var copy = new OgreSubMesh
             {
-                MaterialName = submesh.MaterialName, UseSharedVertices = submesh.UseSharedVertices, Indices = submesh.Indices,
+                MaterialName = submesh.MaterialName, UseSharedVertices = submesh.UseSharedVertices, Indices = new OgreIndexBuffer(submesh.Indices.Is32Bit, (uint[])submesh.Indices.Indices.Clone()),
                 VertexData = CopyVertices(submesh.VertexData), Operation = submesh.Operation,
             };
             copy.BoneAssignments.AddRange(submesh.BoneAssignments);

@@ -24,14 +24,15 @@ internal static class StockBruiseGeometry
     // The colour output: plain in older engines, with the see-through opacity (pc.seeThrough == 2u) from 0.20.1 nightlies.
     static readonly (string Anchor, string Alpha)[] AlphaAnchors =
     [
+        ("fragColour = vec4(colour, (pc.seeThrough == 2u ? opacity : 1.0) * surfaceAlpha);", "(pc.seeThrough == 2u ? opacity : 1.0) * surfaceAlpha * bruiseOpacity"),
         ("fragColour = vec4(colour, 1.0);", "bruiseOpacity"),
         ("fragColour = vec4(colour, pc.seeThrough == 2u ? opacity : 1.0);", "(pc.seeThrough == 2u ? opacity : 1.0) * bruiseOpacity"),
     ];
     const string MaterialAnchor = "CharMaterial m = materials.items[vMaterial];";
     // The see-through pass (pc.seeThrough 2: after the opaque scene, blended, in both of Meitou's ways of drawing characters) keeps only glass;
     // the overlays are drawn there instead of in the main pass (1), so they blend in the visibility buffer's frames too.
-    const string SeeThroughAnchor = "if (pc.seeThrough == 2u && !glass) DISCARD;";
-    const string SeeThroughOverlay = "if (pc.seeThrough == 2u && !glass && m.skinTone.x != -6191.0) DISCARD; if (pc.seeThrough == 1u && m.skinTone.x == -6191.0) DISCARD;";
+    const string SeeThroughAnchor = "if (pc.seeThrough == 2u && !glass && !overlay) DISCARD;";
+    const string SeeThroughOverlay = "if (pc.seeThrough == 2u && !glass && !overlay && m.skinTone.x != -6191.0) DISCARD; if (pc.seeThrough == 1u && m.skinTone.x == -6191.0) DISCARD;";
     const string BruiseShading = """
 
         if (!icon && flag(f, 524288u) && m.skinTone.x == -6191.0)

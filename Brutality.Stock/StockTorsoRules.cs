@@ -54,8 +54,9 @@ internal static class StockTorsoRules
 
     internal static void Observe(World world, in CombatHit hit, float level)
     {
+        bool finishingThrust = hit.CutDirection == 4 && StockProgression.Unrestricted();
         if (level < BrutalityPolicy.BisectionLevel || hit.Source != CombatHitSource.Melee || !hit.VictimWasAlive
-            || hit.CutDirection is not (1 or 2 or 3 or 7 or 9) || hit.Damage.Cut < TorsoBisectionPolicy.MinimumCut
+            || (!finishingThrust && hit.CutDirection is not (1 or 2 or 3 or 7 or 9)) || hit.Damage.Cut < TorsoBisectionPolicy.MinimumCut
             || !world.Characters.TryResolveNext(hit.Attacker, out int attacker)
             || world.Characters.Cold(attacker)?.Fighter is not { Weapon: { } weapon } fighter
             || (fighter.IsAnimal ? CombatWoundMechanisms.Classify(fighter, new DamagePacket(hit.Damage.Cut, hit.Damage.Blunt, hit.Damage.Pierce, 0, 1, 0), hit.CutDirection) != CombatWoundMechanism.Slash
@@ -65,9 +66,11 @@ internal static class StockTorsoRules
             || (uint)hit.Part >= (uint)medical.Parts.Count || !StockTrainingHook.TryGetTorsoMaximum(world, hit, out float maximum))
             return;
 
-        // Eligible directions exclude thrusts. Positive delivered cut on an armed non-blunt blow also implies positive raw cut.
+        // An overpowering blade thrust can use the downward split visual without changing combat damage.
+        if (finishingThrust && (fighter.IsAnimal || hit.Damage.Cut < maximum)) return;
+        int direction = finishingThrust ? 1 : hit.CutDirection;
         var part = medical.Parts[hit.Part].Template;
-        var input = new TorsoBisectionInput(hit.Source, CombatWoundMechanism.Slash, part, hit.CutDirection, hit.Damage.Cut, maximum,
+        var input = new TorsoBisectionInput(hit.Source, CombatWoundMechanism.Slash, part, direction, hit.Damage.Cut, maximum,
             AliveBeforeHit: true, Robot: race.IsRobot) { Brutality = level, Lethal = true };
         ulong counter = CombatRolls.BlowCounter(hit.Attacker.Slot, hit.Sequence, hit.Blow, 0);
         float roll = Rng.Float(Rng.Hash(world.Seed, Rng.Key(hit.Victim) ^ ChanceDomain, chancePurpose, counter));
@@ -75,7 +78,7 @@ internal static class StockTorsoRules
 
         ulong seed = TorsoBisectionPolicy.VisualSeedFor(world.Seed, hit.Victim, hit.Attacker, counter);
         var travel = new Vector2(hit.Travel.X, hit.Travel.Z);
-        var shape = TorsoBisectionPolicy.StateForHit(part, hit.CutDirection, seed, travel, hit.VictimYaw, lowStrike: hit.LowStrike);
+        var shape = TorsoBisectionPolicy.StateForHit(part, direction, seed, travel, hit.VictimYaw, lowStrike: hit.LowStrike);
         if (!shape.IsValid) return;
         var request = new CutRequest(hit.Victim, hit.Tick, seed, shape, travel, hit.Damage.Cut, hit.Part, race.BloodColour, race.IsRobot);
         if (worlds.GetOrCreateValue(world).Cuts.TryAdd(hit.Victim, request) && trace)

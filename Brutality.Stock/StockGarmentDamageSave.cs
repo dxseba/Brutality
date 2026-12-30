@@ -98,7 +98,8 @@ internal static class StockGarmentDamageSave
         harmony.Patch(AccessTools.Method(typeof(FixtureRegistry), nameof(FixtureRegistry.WriteBuilding)), postfix: Patch(nameof(BuildingWritten)));
         harmony.Patch(AccessTools.Method(simulation.GetType("Meitou.Simulation.Saving.ShopSave", throwOnError: true)!, "Write"),
             postfix: Patch(nameof(ShopWritten)));
-        harmony.Patch(AccessTools.Method(container, "Read"), prefix: Patch(nameof(ReadPrefix)), finalizer: Patch(nameof(ReadFinalizer)));
+        harmony.Patch(AccessTools.Method(container, "Read",
+            [typeof(string), typeof(Inventory), typeof(ItemFactory), typeof(Func<string, int>), typeof(IReadOnlyList<ContainerSection>)]), prefix: Patch(nameof(ReadPrefix)), finalizer: Patch(nameof(ReadFinalizer)));
         harmony.Patch(AccessTools.Method(container, "Fill"), prefix: Patch(nameof(FillPrefix)), finalizer: Patch(nameof(FillFinalizer)));
     }
 

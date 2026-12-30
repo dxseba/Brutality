@@ -27,7 +27,7 @@ internal sealed class StockRobotDebris
     static readonly string[] ItemIds = ["42159-gamedata.base", "43397-changes_otto.mod", "43396-changes_otto.mod"];
     static StockRobotDebris? installed;
     readonly GameDatabase data;
-    readonly FieldInfo session, gpu, debris, debrisList, gpuContext, textures, nativeHeads, headFrom, headStart, headVelocity, headAside, headSpin;
+    readonly FieldInfo session, gpu, debris, debrisList, gpuContext, textures, nativeHeads, headFrom, headStart, headBody, headVelocity, headSpin;
     readonly FieldInfo rendererStates, stateBones, options, noParticles, metalRenderer, battle, assets;
     readonly PropertyInfo isFlat;
     readonly MethodInfo rgba8, drawKey, activeRenderer, bonePosition, lastDrawn, loadTexture;
@@ -75,7 +75,8 @@ internal sealed class StockRobotDebris
         nativeHeads = Field(Field(host, "Decapitation").FieldType, "_heads");
         var nativeHead = nativeHeads.FieldType.GetGenericArguments()[0];
         headFrom = Field(nativeHead, "From"); headStart = Field(nativeHead, "Start");
-        headVelocity = Field(nativeHead, "Velocity"); headAside = Field(nativeHead, "Aside"); headSpin = Field(nativeHead, "Spin");
+        headBody = Field(nativeHead, "Body");
+        headVelocity = Field(headBody.FieldType, "Velocity"); headSpin = Field(headBody.FieldType, "Spin");
         options = Field(host, "WorldOptions");
         noParticles = Field(options.FieldType, "NoParticles");
         metalRenderer = Field(host, "MetalRenderer");
@@ -190,10 +191,11 @@ internal sealed class StockRobotDebris
             { ExplosionSeed = (uint)RobotVisualRandom.Mix(seed ^ 0x48454144UL) };
         double time = (shown.ShownTick + (shown.TimeScale > 0 ? shown.SimulationAlpha : 0)) * shown.World.TickSeconds;
         float weight = RobotRagdollWeight.Response(true);
-        if (headVelocity.GetValue(head) is Vector3 velocity) headVelocity.SetValue(head, velocity * weight);
-        if (headAside.GetValue(head) is Vector2 aside)
-            headAside.SetValue(head, Vector2.Lerp(new(start.X, start.Z), aside, weight));
-        if (headSpin.GetValue(head) is float spin) headSpin.SetValue(head, spin * weight);
+        if (headBody.GetValue(head) is { } body)
+        {
+            if (headVelocity.GetValue(body) is Vector3 velocity) headVelocity.SetValue(body, velocity * weight);
+            if (headSpin.GetValue(body) is Vector3 spin) headSpin.SetValue(body, spin * weight);
+        }
         Queue(host, cut, time, Follow);
         MasterImpactFeed.BeginMechanical(host, cut, time);
         if (trace) Console.WriteLine($"Brutality stock robot head rupture owner={actor.Id} at={start}");

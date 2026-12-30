@@ -37,7 +37,7 @@ internal sealed class StockTorsoProxies : ITickSystem
 
     static readonly ConditionalWeakTable<World, StockTorsoProxies> worlds = new();
     static readonly ConditionalWeakTable<CharacterCold, LootAlias> lootOwners = new();
-    static FieldInfo? uiSession;
+    static PropertyInfo? uiSession;
     static readonly FieldInfo? nativeRagdolls = AccessTools.Field(typeof(RagdollSystem), "_ragdolls");
     static readonly MethodInfo? shiftNative = AccessTools.Method(typeof(RagdollSystem), "Shift");
     [ThreadStatic] static World? corpseUpdate;
@@ -66,8 +66,7 @@ internal sealed class StockTorsoProxies : ITickSystem
         context.AddSystem("torso-proxies", _ => new StockTorsoProxies(), SystemAnchor.Before(StandardParts.Carry));
         if (AccessTools.TypeByName("Meitou.Game.PlayerInterface") is { } ui)
         {
-            uiSession = ui.GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
-                .SingleOrDefault(field => field.FieldType == typeof(WorldSession));
+            uiSession = AccessTools.Property(ui, "Session");
             if (uiSession is not null && AccessTools.Method(ui, "Say", [typeof(SimCommand)]) is { } say)
                 context.Harmony.Patch(say, prefix: Hook(nameof(BeforeSay)));
             else context.Log("Brutality torso carry target placement unavailable on this host");

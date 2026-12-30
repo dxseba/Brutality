@@ -45,16 +45,17 @@ internal sealed class StockNativeHeadFall
     static FieldInfo Field(Type type, string name) =>
         AccessTools.Field(type, name) ?? throw new MissingFieldException(type.Name, name);
 
-    static bool UseGround(object __instance, Vector2 at, object head, ref float __result)
+    static bool UseGround(object __instance, Vector2 at, object head, ref (float Height, Vector3 Facing) __result)
     {
         if (installed is not { } hook || StockHostParts.HostOf(__instance) is not { } host
-            || hook.session.GetValue(host) is not WorldSession shown
+            || hook.session.GetValue(host) is not ClientSession shown
             || hook.start.GetValue(head) is not Vector3 from) return true;
         // Stock records the first contact height indefinitely. An animated or hidden bone can leave
         // a head suspended above the actual floor after the ragdoll moves.
-        float ground = shown.World.Walkability.GroundHeight(at.X, at.Y, from.Y);
+        float ground = shown is WorldSession local ? local.World.Walkability.GroundHeight(at.X, at.Y, from.Y)
+            : Effects.MasterImpactFeed.GroundFor(host, at.X, at.Y, from.Y);
         if (!float.IsFinite(ground)) return true;
-        __result = ground;
+        __result = (ground, Vector3.UnitY);
         return false;
     }
 

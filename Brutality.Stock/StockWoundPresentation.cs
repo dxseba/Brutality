@@ -26,8 +26,10 @@ internal sealed class StockWoundPresentation
     readonly ConditionalWeakTable<StockWoundRules.View, VisualStamp> stamps = new();
     readonly ModContext context;
     readonly string? installRoot = GameInstall.Locate()?.Root;
-    readonly FieldInfo session, options, blood, assets, parts, states, bones;
-    readonly MethodInfo renderer, rigs, drawKey, lastDrawn;
+    readonly Func<object, object?> session, options, assets, parts, states, bones, rendererGet, rigsGet;
+    readonly Func<object, bool> blood;
+    readonly Func<object, long, string, (Matrix4x4, CharacterAppearance, Vector3)?> lastDrawn;
+    readonly List<long> staleKeys = [];
     readonly bool trace = Environment.GetEnvironmentVariable("MEITOU_BRUTALITY_TRACE_HITS") == "1";
 
     const long FallingHeadKey = 1L << 54;
@@ -81,17 +83,19 @@ internal sealed class StockWoundPresentation
     StockWoundPresentation(ModContext context, Type host, Type chars)
     {
         this.context = context;
-        session = Field(host, "Session");
-        options = AccessTools.GetDeclaredFields(host).Single(f => f.FieldType.Name == "WorldOptions");
-        blood = Field(options.FieldType, "MeitouBlood");
-        assets = Field(chars, "_assets");
-        parts = Field(assets.FieldType.GetGenericArguments()[1], "Parts");
-        states = Field(chars, "_states");
-        bones = Field(states.FieldType.GetGenericArguments()[1], "Bones");
-        renderer = AccessTools.PropertyGetter(host, "ActiveCharacters") ?? throw new MissingMemberException("GameHost.ActiveCharacters");
-        rigs = AccessTools.PropertyGetter(chars, "Rigs") ?? throw new MissingMemberException("CharacterRenderer.Rigs");
-        drawKey = StockHostParts.Method("DrawKey", typeof(CharacterId));
-        lastDrawn = Method(chars, "LastDrawn", typeof(long), typeof(string));
+        session = StockHostParts.FieldOf<object?>(Field(host, "Session"));
+        var optionsInfo = AccessTools.GetDeclaredFields(host).Single(f => f.FieldType.Name == "WorldOptions");
+        options = StockHostParts.FieldOf<object?>(optionsInfo);
+        blood = StockHostParts.FieldOf<bool>(Field(optionsInfo.FieldType, "MeitouBlood"));
+        var assetsInfo = Field(chars, "_assets");
+        assets = StockHostParts.FieldOf<object?>(assetsInfo);
+        parts = StockHostParts.FieldOf<object?>(Field(assetsInfo.FieldType.GetGenericArguments()[1], "Parts"));
+        var statesInfo = Field(chars, "_states");
+        states = StockHostParts.FieldOf<object?>(statesInfo);
+        bones = StockHostParts.FieldOf<object?>(Field(statesInfo.FieldType.GetGenericArguments()[1], "Bones"));
+        rendererGet = StockHostParts.Getter0<object?>(AccessTools.PropertyGetter(host, "ActiveCharacters") ?? throw new MissingMemberException("GameHost.ActiveCharacters"));
+        rigsGet = StockHostParts.Getter0<object?>(AccessTools.PropertyGetter(chars, "Rigs") ?? throw new MissingMemberException("CharacterRenderer.Rigs"));
+        lastDrawn = StockHostParts.Method2<long, string, (Matrix4x4, CharacterAppearance, Vector3)?>(Method(chars, "LastDrawn", typeof(long), typeof(string)));
     }
 
     internal static bool Install(ModContext context)
@@ -124,7 +128,7 @@ internal sealed class StockWoundPresentation
 
     void Draw(object host, CharacterDrawList list)
     {
-        if (session.GetValue(host) is not ClientSession shown) return;
+        if (session(host) is not ClientSession shown) return;
         var simulation = (shown as WorldSession)?.World;
         displays.TryGetValue(host, out var display);
         if (display is not null && !ReferenceEquals(display.World, simulation))
@@ -133,8 +137,8 @@ internal sealed class StockWoundPresentation
             display = null;
         }
         display?.HeadLabels.Clear();
-        if (options.GetValue(host) is not { } graphics || blood.GetValue(graphics) is not true
-            || renderer.Invoke(host, null) is not { } chars) return;
+        if (options(host) is not { } graphics || !blood(graphics)
+            || rendererGet(host) is not { } chars) return;
         var frame = simulation == null ? null : StockWoundRules.FrameAt(simulation, shown.ShownTick);
         if (simulation == null && shown.CurrentSnapshot.Extra<StockProgression.CombatView>() is { } remote)
         {
@@ -174,27 +178,35 @@ internal sealed class StockWoundPresentation
             display.ByKey.Clear();
             if (frame is not null)
                 foreach (var (id, wound) in frame.Actors)
-                    if (drawKey.Invoke(StockHostParts.Target(host, drawKey), [id]) is long key)
-                        display.ByKey.Add(key, new(id, wound, garmentFrame?.Actors.GetValueOrDefault(id)));
+                    display.ByKey.Add(StockHostParts.DrawKey(host, id), new(id, wound, garmentFrame?.Actors.GetValueOrDefault(id)));
             if (garmentFrame is not null)
                 foreach (var (id, worn) in garmentFrame.Actors)
-                    if (drawKey.Invoke(StockHostParts.Target(host, drawKey), [id]) is long key)
-                        display.ByKey.TryAdd(key, new(id, StockWoundRules.EmptyView, worn));
-            foreach (long key in display.Parked.Keys.Where(key => !display.ByKey.ContainsKey(key)).ToArray())
-                display.Parked.Remove(key);
+                    display.ByKey.TryAdd(StockHostParts.DrawKey(host, id), new(id, StockWoundRules.EmptyView, worn));
+            staleKeys.Clear();
+            foreach (long key in display.Parked.Keys)
+                if (!display.ByKey.ContainsKey(key)) staleKeys.Add(key);
+            foreach (long key in staleKeys) display.Parked.Remove(key);
+
             // A cleared body gets its wounds back once it is up again, or a living one once they change at all (a new cut often merges
             // into an old one and keeps its birth tick): a knocked-out fighter who came round lost them for good before.
-            foreach (long key in display.Cleared.Keys.Where(key => !display.ByKey.ContainsKey(key)
+            staleKeys.Clear();
+            foreach (long key in display.Cleared.Keys)
+                if (!display.ByKey.ContainsKey(key)
                     || Standing(display, display.ByKey[key])
-                    || ClearedState(display.ByKey[key]) != display.Cleared[key] && !Dead(display, display.ByKey[key])).ToArray())
-                display.Cleared.Remove(key);
-            foreach (long key in display.Shown.Keys.Where(key => !display.ByKey.ContainsKey(key)).ToArray())
+                    || ClearedState(display.ByKey[key]) != display.Cleared[key] && !Dead(display, display.ByKey[key])) staleKeys.Add(key);
+            foreach (long key in staleKeys) display.Cleared.Remove(key);
+
+            staleKeys.Clear();
+            foreach (long key in display.Shown.Keys)
+                if (!display.ByKey.ContainsKey(key)) staleKeys.Add(key);
+            foreach (long key in staleKeys)
             {
                 display.Shown.Remove(key);
                 display.StartedDetached.Remove(key);
             }
+            staleKeys.Clear();
         }
-        if (assets.GetValue(chars) is not IDictionary loaded) return;
+        if (assets(chars) is not IDictionary loaded) return;
         Finish(host, display, list);
         bool headRoom = display.NeedsHeadRoom;
         if (headRoom)
@@ -215,7 +227,7 @@ internal sealed class StockWoundPresentation
             if (!TryLook(display, item, out var actor, out var key)) continue;
             var wound = actor.Wound;
             var stamp = key.Stamp;
-            int headIndex = stamp.Attached is null ? -1 : list.Items.FindIndex(entry => entry.Key == (item.Key ^ FallingHeadKey));
+            int headIndex = stamp.Attached is null ? -1 : IndexOfKey(list, item.Key ^ FallingHeadKey);
             if (display.Variants.TryGetValue(key, out var variant))
             {
                 if (variant is not null && IsReady(display, key, variant, loaded, stamp.Attached is not null))
@@ -281,10 +293,10 @@ internal sealed class StockWoundPresentation
                 || shownLook.Variant.HeadBounds is not { } bounds || !display.ByKey.TryGetValue(owner, out var actor)) continue;
             long headKey = owner ^ FallingHeadKey;
             string part = shape.Mode == HeadCutMode.AttachedSplit ? "Head half" : "Severed head";
-            int index = list.Items.FindIndex(entry => entry.Key == headKey);
+            int index = IndexOfKey(list, headKey);
             if (index < 0)
             {
-                int bodyIndex = list.Items.FindIndex(entry => entry.Key == owner && !entry.Hidden);
+                int bodyIndex = IndexOfKey(list, owner, visibleOnly: true);
                 if (bodyIndex >= 0 && StockHeadFragments.RestoredLoose(host, shown, chars, actor.Owner, shape,
                         list.Items[bodyIndex] with { Appearance = shownLook.Key.Original }, cut, bounds) is { } loose)
                 {
@@ -405,7 +417,7 @@ internal sealed class StockWoundPresentation
             }
             return;
         }
-        if (rigs.Invoke(chars, null) is not CharacterRigs stockRigs) return;
+        if (rigsGet(chars) is not CharacterRigs stockRigs) return;
         var looseHead = next.Key.Stamp.Attached is null ? null
             : list.Items.Find(entry => entry.Key == (next.Item.Key ^ FallingHeadKey)).Appearance
                 ?? StockHeadFragments.WithHeadEquipment(context, next.Item.Appearance, installRoot).SeveredHead();
@@ -548,13 +560,21 @@ internal sealed class StockWoundPresentation
     static void Park(Display display, long owner, Key key, StockHeadMeshes.Cost cost) =>
         display.Parked[owner] = new(key, cost, Stopwatch.GetTimestamp() + Stopwatch.Frequency);
 
+    static int IndexOfKey(CharacterDrawList list, long key, bool visibleOnly = false)
+    {
+        var items = list.Items;
+        for (int i = 0; i < items.Count; i++)
+            if (items[i].Key == key && (!visibleOnly || !items[i].Hidden)) return i;
+        return -1;
+    }
+
     /// <summary>The loose part's brain, when it has one to lose, slips out of the skull as the part falls away.</summary>
     void DropBrain(object host, object chars, long headKey, Variant variant, CharacterAppearance look)
     {
         if (variant.FallenBrain is not { } brain || variant.HeadBone < 0
-            || lastDrawn.Invoke(chars, [headKey, "Bip01 Head"]) is not ValueTuple<Matrix4x4, CharacterAppearance, Vector3> drawn
-            || states.GetValue(chars) is not IDictionary instances || instances[headKey] is not { } state
-            || bones.GetValue(state) is not Matrix4x4[] palette || (uint)variant.HeadBone >= (uint)palette.Length) return;
+            || lastDrawn(chars, headKey, "Bip01 Head") is not { } drawn
+            || states(chars) is not IDictionary instances || instances[headKey] is not { } state
+            || bones(state) is not Matrix4x4[] palette || (uint)variant.HeadBone >= (uint)palette.Length) return;
         var head = palette[variant.HeadBone] * drawn.Item1;
         Effects.StockFlyingOrgans.Brain(host, brain, head, Vector3.TransformNormal(variant.FallenSide, head), Vector2.Zero,
             unchecked((uint)look.Race.GetInt("blood colour", 0x800000)) & 0xFFFFFF);
@@ -562,9 +582,9 @@ internal sealed class StockWoundPresentation
 
     CutFluidContact? WoundContact(object chars, long key, Vertex[] anchor)
     {
-        if (lastDrawn.Invoke(chars, [key, "Bip01 Pelvis"]) is not ValueTuple<Matrix4x4, CharacterAppearance, Vector3> drawn
-            || states.GetValue(chars) is not IDictionary instances || instances[key] is not { } state
-            || bones.GetValue(state) is not Matrix4x4[] palette) return null;
+        if (lastDrawn(chars, key, "Bip01 Pelvis") is not { } drawn
+            || states(chars) is not IDictionary instances || instances[key] is not { } state
+            || bones(state) is not Matrix4x4[] palette) return null;
         return StockWoundAnchor.Pose(anchor, palette, drawn.Item1);
     }
 
@@ -584,7 +604,7 @@ internal sealed class StockWoundPresentation
         display.Variants[key] = null;
         return false;
 
-        bool Complete(CharacterAppearance look) => loaded[look] is { } asset && parts.GetValue(asset) is ICollection actual
+        bool Complete(CharacterAppearance look) => loaded[look] is { } asset && parts(asset) is ICollection actual
             && actual.Count >= look.Parts.Count + 1;
     }
 

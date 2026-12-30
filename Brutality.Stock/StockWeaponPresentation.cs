@@ -41,6 +41,8 @@ internal sealed class StockWeaponPresentation
         public readonly World World = world;
         public readonly object Renderer = renderer;
         public readonly Dictionary<Key, Variant?> Variants = [];
+        public readonly Dictionary<Key, long> Touched = [];
+        public long Clock;
         public readonly Dictionary<long, Prior> Shown = [];
         public readonly Dictionary<long, WeaponStainCharacter> ByKey = [];
         public readonly Lazy<WeaponBloodGeometry> Geometry = new(() => new(LoadSplatter(assets), StockWeaponWetness.Enabled));
@@ -104,6 +106,7 @@ internal sealed class StockWeaponPresentation
             display = null;
         }
         display ??= displays.GetValue(host, _ => new(shown.World, chars, assets));
+        display.Clock++;
         FinishPaint(display);
         if (!ReferenceEquals(display.Frame, frame))
         {
@@ -129,6 +132,7 @@ internal sealed class StockWeaponPresentation
             if (request.Stains.Count == 0) continue;
             if (display.Variants.TryGetValue(request.Key, out var variant))
             {
+                display.Touched[request.Key] = display.Clock;
                 if (variant is not null && IsReady(display, request.Key, variant, loaded))
                 {
                     display.Shown[item.Key] = new(request, variant);
@@ -138,7 +142,7 @@ internal sealed class StockWeaponPresentation
                 if (variant is not null && display.Variants[request.Key] is not null)
                     list.Add(item with { Key = variant.StagingKey, Appearance = variant.Look, Hidden = true });
             }
-            else if (display.Pending is null && display.Variants.Count < MaximumVariants
+            else if (display.Pending is null && MakeRoomForVariant(display)
                 && StockHeadMeshes.CanCreate && rigsGet(chars) is CharacterRigs stockRigs)
             {
                 var cancel = new CancellationTokenSource();
@@ -178,6 +182,35 @@ internal sealed class StockWeaponPresentation
             Console.WriteLine($"Brutality stock weapon stain paint unavailable: {fault.GetBaseException().Message}");
         else _ = pending.Work.Exception;
         display.Variants.Add(pending.Request.Key, variant is null ? null : new(variant, long.MinValue | (1L << 51) | ++display.Serial));
+        display.Touched[pending.Request.Key] = display.Clock;
+    }
+
+    /// <summary>True when a new variant slot is free; at the cap, evicts the least recently used variant not shown on screen and retires it.</summary>
+    static bool MakeRoomForVariant(Display display)
+    {
+        if (display.Variants.Count < MaximumVariants) return true;
+        bool found = false;
+        Key oldestKey = default;
+        Variant? oldestVariant = null;
+        long oldestStamp = long.MaxValue;
+        foreach (var pair in display.Variants)
+        {
+            if (InUse(display, pair.Key)) continue;
+            long stamp = display.Touched.GetValueOrDefault(pair.Key, 0);
+            if (stamp < oldestStamp) { found = true; oldestStamp = stamp; oldestKey = pair.Key; oldestVariant = pair.Value; }
+        }
+        if (!found) return false;
+        display.Variants.Remove(oldestKey);
+        display.Touched.Remove(oldestKey);
+        if (oldestVariant is not null) StockHeadMeshes.Retire(oldestVariant.Look);
+        return true;
+    }
+
+    static bool InUse(Display display, Key key)
+    {
+        foreach (var pair in display.Shown)
+            if (EqualityComparer<Key>.Default.Equals(pair.Value.Request.Key, key)) return true;
+        return false;
     }
 
     void Reset(object host)

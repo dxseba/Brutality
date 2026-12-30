@@ -27,6 +27,7 @@ internal sealed class StockWeaponGround
     readonly GameDatabase data;
     readonly FieldInfo session, groundPoses, graphics, blood, assets, cache, status, placements;
     readonly MethodInfo objects, getMesh, requestMesh, showGround, hasRuntime;
+    readonly List<int> staleShown = [];
     readonly object resident, failed;
     readonly bool trace = Environment.GetEnvironmentVariable("MEITOU_BRUTALITY_TRACE_HITS") == "1";
 
@@ -46,7 +47,9 @@ internal sealed class StockWeaponGround
         public readonly WorldObjectRenderer Renderer = renderer;
         public readonly Lazy<WeaponBloodGeometry> Geometry = new(() => new(StockWeaponPresentation.LoadSplatter(assets)));
         public readonly Dictionary<PaintKey, Entry?> Variants = [];
-        public readonly HashSet<int> Shown = [];
+        public readonly Dictionary<PaintKey, long> Touched = [];
+        public long Clock;
+        public readonly Dictionary<int, PaintKey> Shown = [];
         public Pending? Pending;
     }
 
@@ -180,10 +183,15 @@ internal sealed class StockWeaponGround
             display = null;
         }
         display ??= displays.GetValue(host, _ => new(shown.World, renderer, art));
+        display.Clock++;
         if (cache.GetValue(renderer) is not { } meshCache || placements.GetValue(renderer) is not { } placed) return;
         // The host removes the placement by id before this postfix when the item is picked up.
         // The cached mesh is reusable on a later drop, whose id is newly allocated by the simulation.
-        display.Shown.RemoveWhere(id => !poses.ContainsKey(id));
+        staleShown.Clear();
+        foreach (var pair in display.Shown)
+            if (!poses.ContainsKey(pair.Key)) staleShown.Add(pair.Key);
+        foreach (int id in staleShown) display.Shown.Remove(id);
+        staleShown.Clear();
         if (display.Pending is { Work.IsCompleted: true } pending)
         {
             var job = pending.Work;
@@ -196,13 +204,14 @@ internal sealed class StockWeaponGround
                 Console.WriteLine($"Brutality stock ground weapon paint unavailable: {fault.GetBaseException().Message}");
             else _ = job.Exception;
             display.Variants.Add(pending.Key, variant);
+            display.Touched[pending.Key] = display.Clock;
             display.Pending = null;
         }
         if (state.Stains.Count == 0 && display.Shown.Count == 0) return;
         foreach (var item in snapshot.GroundItems)
         {
             if (!poses.TryGetValue(item.Id, out var pose)) continue;
-            if (display.Shown.Contains(item.Id))
+            if (display.Shown.ContainsKey(item.Id))
             {
                 if (enabled) continue;
                 renderer.RemoveRuntime(pose.Key);
@@ -215,6 +224,7 @@ internal sealed class StockWeaponGround
             var key = new PaintKey(item.Record, pigment);
             if (display.Variants.TryGetValue(key, out var entry))
             {
+                display.Touched[key] = display.Clock;
                 if (entry is null) continue;
                 object? current = status.GetValue(entry.Mesh);
                 if (Equals(current, resident))
@@ -225,17 +235,45 @@ internal sealed class StockWeaponGround
                     renderer.RemoveRuntime(pose.Key);
                     renderer.AddRuntime(new BuildingPlacement(WorldLayout.ZoneOf(item.Position.X, item.Position.Z),
                         pose.Key, item.Record, item.Position, pose.Rotation, null, pose.At.Y) { Key = pose.Key, ItemMesh = entry.Path });
-                    display.Shown.Add(item.Id);
+                    display.Shown[item.Id] = key;
                     if (trace) Console.WriteLine($"Brutality stock ground weapon stain mesh ready id={item.Id} weapon={item.Record}");
                 }
                 else if (!Equals(current, failed)) requestMesh.Invoke(meshCache, [entry.Mesh, 0f]);
                 continue;
             }
-            if (display.Pending is not null || display.Variants.Count >= MaximumPaints || !StockHeadMeshes.CanCreate
+            if (display.Pending is not null || !MakeRoomForPaint(display) || !StockHeadMeshes.CanCreate
                 || data.Find(item.Record) is not { } record) continue;
             var resources = display;
             display.Pending = new(key, Task.Run(() => Build(record, stain with { Blood = tint, Revision = pigment }, art, resources.Geometry.Value)));
         }
+    }
+
+    /// <summary>True when a new paint slot is free; at the cap, evicts the least recently used paint not used by a shown ground weapon.</summary>
+    static bool MakeRoomForPaint(Display display)
+    {
+        if (display.Variants.Count < MaximumPaints) return true;
+        bool found = false;
+        PaintKey oldestKey = default;
+        Entry? oldestEntry = null;
+        long oldestStamp = long.MaxValue;
+        foreach (var pair in display.Variants)
+        {
+            if (InUseOnGround(display, pair.Key)) continue;
+            long stamp = display.Touched.GetValueOrDefault(pair.Key, 0);
+            if (stamp < oldestStamp) { found = true; oldestStamp = stamp; oldestKey = pair.Key; oldestEntry = pair.Value; }
+        }
+        if (!found) return false;
+        display.Variants.Remove(oldestKey);
+        display.Touched.Remove(oldestKey);
+        if (oldestEntry is not null) StockHeadMeshes.RetireGroundWeapon(oldestEntry.Path);
+        return true;
+    }
+
+    static bool InUseOnGround(Display display, PaintKey key)
+    {
+        foreach (var pair in display.Shown)
+            if (pair.Value == key) return true;
+        return false;
     }
 
     internal static Paint? Build(GameRecord record, WeaponStainView stain, AssetLocator art, WeaponBloodGeometry geometry, bool preserveGroundMesh = false)

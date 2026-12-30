@@ -25,7 +25,13 @@ internal struct BloodRibbonVertex(Vector3 position, float across, float along, V
 }
 
 /// <summary>One wet strip to draw: its vertices in strip order and its blood colour (0..1 RGB).</summary>
-internal sealed record BloodRibbonStrip(BloodRibbonVertex[] Vertices, int Count, Vector3 Colour);
+internal sealed class BloodRibbonStrip
+{
+    public BloodRibbonStrip(BloodRibbonVertex[] vertices, int count, Vector3 colour) => (Vertices, Count, Colour) = (vertices, count, colour);
+    public BloodRibbonVertex[] Vertices { get; set; }
+    public int Count { get; set; }
+    public Vector3 Colour { get; set; }
+}
 
 /// <summary>
 /// Draws Brutality's wet blood (<see cref="StockBloodRivers"/>): the running streams and the films over the pools, in the open scene pass after
@@ -157,7 +163,48 @@ internal sealed unsafe class StockBloodRibbon : IDisposable
     readonly UniformHandle reflectUniform, pullUniform;
     readonly UniformHandle viewProjection, eyeUniform, lightDir, time, bloodColour, sunColour, ambientSky, ambientGround;
     readonly VertexArrayBindings attributes;
+    internal sealed class StripBatches
+    {
+        public readonly Dictionary<Vector3, List<BloodRibbonVertex>> Groups = [];
+        public readonly List<Vector3> Order = [];
+
+        public void Build(IReadOnlyList<BloodRibbonStrip> strips, Vector3 eye)
+        {
+            Order.Clear();
+            foreach (var pair in Groups) pair.Value.Clear();
+
+            // Index loop avoids boxing List<BloodRibbonStrip>.Enumerator through IReadOnlyList on every frame.
+            for (int s = 0; s < strips.Count; s++)
+            {
+                var strip = strips[s];
+                int n = Math.Min(strip.Count, strip.Vertices.Length);
+                if (n < 4) continue;
+                if (!Groups.TryGetValue(strip.Colour, out var rows))
+                    Groups.Add(strip.Colour, rows = []);
+                // Record the colour on its first valid strip each frame so reused group lists draw on subsequent frames.
+                if (rows.Count == 0)
+                    Order.Add(strip.Colour);
+                else
+                {
+                    rows.Add(rows[^1]);
+                    var first = strip.Vertices[0];
+                    first.Position -= eye;
+                    rows.Add(first);
+                    if ((rows.Count & 1) != 0) rows.Add(first);   // keep each strip's winding even (culling is off, but the strip order stays)
+                }
+                for (int i = 0; i < n; i++)
+                {
+                    var v = strip.Vertices[i];
+                    v.Position -= eye;   // relative to the eye
+                    rows.Add(v);
+                }
+            }
+        }
+    }
+
     readonly Dictionary<AttachmentFormats, GpuPipeline> pipelines = [];
+    readonly StripBatches batches = new();
+    readonly GpuBufferBinding[] bindings = new GpuBufferBinding[4];
 
     /// <summary>
     /// Meitou's atmosphere shader functions (<c>AtmosphereShaders.Functions</c>, internal): the lighting, fog and sky the film is lit with.
@@ -219,37 +266,19 @@ internal sealed unsafe class StockBloodRibbon : IDisposable
         program.Set(sunColour, light.SunColour); program.Set(ambientSky, light.AmbientSky); program.Set(ambientGround, light.AmbientGround);
         program.Set(reflectUniform, Math.Clamp(Reflection(), 0, 100) / 100f);
         program.Set(pullUniform, StockBloodRivers.Pull);
-        var bindings = new GpuBufferBinding[4];
         // The strips of one colour joined into one draw (a repeated vertex at each join makes degenerate triangles between them): a big fight's
-        // hundreds of pools are a few draws, not one each.
-        foreach (var group in strips.GroupBy(strip => strip.Colour))
+        // hundreds of pools are a few draws, not one each. Reuse group buffers and keep first-seen colour order, as GroupBy did, without LINQ per frame.
+        batches.Build(strips, eye);
+
+        foreach (var colour in batches.Order)
         {
-            var rows = new List<BloodRibbonVertex>();
-            foreach (var strip in group)
-            {
-                int n = Math.Min(strip.Count, strip.Vertices.Length);
-                if (n < 4) continue;
-                if (rows.Count > 0)
-                {
-                    rows.Add(rows[^1]);
-                    var first = strip.Vertices[0];
-                    first.Position -= eye;
-                    rows.Add(first);
-                    if ((rows.Count & 1) != 0) rows.Add(first);   // keep each strip's winding even (culling is off, but the strip order stays)
-                }
-                for (int i = 0; i < n; i++)
-                {
-                    var v = strip.Vertices[i];
-                    v.Position -= eye;   // relative to the eye
-                    rows.Add(v);
-                }
-            }
+            var rows = batches.Groups[colour];
             if (rows.Count < 4) continue;
 
             var buffer = gpu.Frame.WriteConstants(MemoryMarshal.AsBytes(CollectionsMarshal.AsSpan(rows)), 16);
             bindings[0] = new(buffer.Handle, buffer.Offset); bindings[1] = new(buffer.Handle, buffer.Offset + 12);
             bindings[2] = new(buffer.Handle, buffer.Offset + 20); bindings[3] = new(buffer.Handle, buffer.Offset + 28);
-            program.Set(bloodColour, group.Key);
+            program.Set(bloodColour, colour);
             cmd.BindVertexBuffers(0, bindings); program.Flush(cmd); cmd.Draw((uint)rows.Count);
         }
 

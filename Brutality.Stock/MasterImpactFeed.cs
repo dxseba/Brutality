@@ -38,9 +38,14 @@ internal sealed class MasterImpactFeed
     readonly HashSet<(CharacterId Owner, long Tick)> punches = [];
     readonly Queue<(CharacterId Owner, long Tick)> punchHistory = [];
     readonly bool particlesDisabled = Environment.GetCommandLineArgs().Contains("--no-particles", StringComparer.Ordinal);
-    readonly FieldInfo sessionField, gpuField, charactersField, terrainField, optionsField, bloodField;
-    readonly FieldInfo? decalStoreField;
-    readonly MethodInfo? rendererRigs;
+    readonly Func<object, object?> sessionField, gpuField, charactersField, terrainField, optionsField;
+    readonly Func<object, object?>? decalStoreField;
+    readonly Func<object, bool> bloodField;
+    readonly Func<object, object?>? rendererRigs;
+    readonly HashSet<CharacterId> retainedPunches = [];
+    readonly List<CharacterId> prunePunches = [];
+    readonly HashSet<(CharacterId Owner, int Part)> retainedBones = [];
+    readonly List<(CharacterId Owner, int Part)> pruneBones = [];
     readonly Func<object, CharacterId, long> drawKey;
     readonly Func<object, long, string, Vector3?> bonePosition;
     readonly bool trace = Environment.GetEnvironmentVariable("MEITOU_BRUTALITY_TRACE_HITS") == "1";
@@ -54,18 +59,25 @@ internal sealed class MasterImpactFeed
         data = context.Data;
         folder = context.Folder;
         var host = AccessTools.TypeByName("Meitou.Game.GameHost") ?? throw new InvalidOperationException("Brutality impact effects require the game host.");
-        sessionField = RequireField(host, "Session");
-        gpuField = RequireField(host, "Gpu");
-        charactersField = RequireField(gpuField.FieldType, "Characters");
-        splinters = new(host, gpuField.FieldType, charactersField.FieldType);
-        terrainField = RequireField(gpuField.FieldType, "Terrain");
-        rendererRigs = AccessTools.PropertyGetter(charactersField.FieldType, "Rigs");
-        decalStoreField = AccessTools.Field(gpuField.FieldType, "DecalStore");
-        optionsField = RequireField(host, "WorldOptions");
-        bloodField = RequireField(optionsField.FieldType, "MeitouBlood");
+        var sessionInfo = RequireField(host, "Session");
+        var gpuInfo = RequireField(host, "Gpu");
+        var charactersInfo = RequireField(gpuInfo.FieldType, "Characters");
+        sessionField = StockHostParts.FieldOf<object?>(sessionInfo);
+        gpuField = StockHostParts.FieldOf<object?>(gpuInfo);
+        charactersField = StockHostParts.FieldOf<object?>(charactersInfo);
+        splinters = new(host, gpuInfo.FieldType, charactersInfo.FieldType);
+        var terrainInfo = RequireField(gpuInfo.FieldType, "Terrain");
+        terrainField = StockHostParts.FieldOf<object?>(terrainInfo);
+        if (AccessTools.PropertyGetter(charactersInfo.FieldType, "Rigs") is { } rigsGetter)
+            rendererRigs = StockHostParts.Getter0<object?>(rigsGetter);
+        if (AccessTools.Field(gpuInfo.FieldType, "DecalStore") is { } decalInfo)
+            decalStoreField = StockHostParts.FieldOf<object?>(decalInfo);
+        var optionsInfo = RequireField(host, "WorldOptions");
+        optionsField = StockHostParts.FieldOf<object?>(optionsInfo);
+        bloodField = StockHostParts.FieldOf<bool>(RequireField(optionsInfo.FieldType, "MeitouBlood"));
         var keyMethod = StockHostParts.Method("DrawKey", typeof(CharacterId));
-        var boneMethod = AccessTools.Method(charactersField.FieldType, "BonePosition", [typeof(long), typeof(string)])
-            ?? throw new MissingMethodException(charactersField.FieldType.FullName, "BonePosition");
+        var boneMethod = AccessTools.Method(charactersInfo.FieldType, "BonePosition", [typeof(long), typeof(string)])
+            ?? throw new MissingMethodException(charactersInfo.FieldType.FullName, "BonePosition");
         var target = Expression.Parameter(typeof(object));
         var id = Expression.Parameter(typeof(CharacterId));
         var key = Expression.Parameter(typeof(long));
@@ -74,7 +86,7 @@ internal sealed class MasterImpactFeed
             Expression.Call(keyMethod.DeclaringType == host ? Expression.Convert(target, host)
                 : Expression.Field(Expression.Convert(target, host), AccessTools.GetDeclaredFields(host).First(f => f.FieldType == keyMethod.DeclaringType)), keyMethod, id), target, id).Compile();
         bonePosition = Expression.Lambda<Func<object, long, string, Vector3?>>(
-            Expression.Call(Expression.Convert(target, charactersField.FieldType), boneMethod, key, bone), target, key, bone).Compile();
+            Expression.Call(Expression.Convert(target, charactersInfo.FieldType), boneMethod, key, bone), target, key, bone).Compile();
         var modding = RequireField(host, "Modding").FieldType;
         var update = AccessTools.Method(modding, "UpdateModHits") ?? throw new MissingMethodException(modding.FullName, "UpdateModHits");
         context.Harmony.Patch(update, postfix: new HarmonyMethod(typeof(MasterImpactFeed), nameof(UpdatePostfix)));
@@ -174,7 +186,7 @@ internal sealed class MasterImpactFeed
     }
 
     bool OrganicEffectsEnabled(object host) => !particlesDisabled
-        && optionsField.GetValue(host) is { } options && bloodField.GetValue(options) is true;
+        && optionsField(host) is { } options && bloodField(options);
 
     internal static void EmitHeadBurst(object host, Vector3 at, Vector2 travel, uint blood)
     {
@@ -210,7 +222,7 @@ internal sealed class MasterImpactFeed
     static bool NativeSpurtPrefix(object __instance, long from)
     {
         if (active is not { } feed || StockHostParts.HostOf(__instance) is not { } host
-            || feed.sessionField.GetValue(host) is not WorldSession shown) return true;
+            || feed.sessionField(host) is not WorldSession shown) return true;
         foreach (var actor in shown.CurrentSnapshot.Characters)
             if (feed.drawKey(host, actor.Id) == from)
                 return !StockHeadRules.TryGet(shown.World, actor.Id, shown.ShownTick, out var cut) || cut.Shape.Mode != HeadCutMode.Burst;
@@ -223,16 +235,16 @@ internal sealed class MasterImpactFeed
     }
 
     internal static float GroundFor(object host, float x, float z, float fallback) =>
-        active is { } feed && feed.gpuField.GetValue(host) is { } gpu
-        && feed.terrainField.GetValue(gpu) is TerrainRenderer terrain ? terrain.HeightAt(x,z) : fallback;
+        active is { } feed && feed.gpuField(host) is { } gpu
+        && feed.terrainField(gpu) is TerrainRenderer terrain ? terrain.HeightAt(x,z) : fallback;
 
     ClientSession? remoteSession;
     long epoch, received, splashes;
 
     void UpdateReplica(object host, ClientSession session)
     {
-        if (gpuField.GetValue(host) is not { } gpu || charactersField.GetValue(gpu) is not { } renderer
-            || terrainField.GetValue(gpu) is not TerrainRenderer terrain) return;
+        if (gpuField(host) is not { } gpu || charactersField(gpu) is not { } renderer
+            || terrainField(gpu) is not TerrainRenderer terrain) return;
         drawnHost = host;
         renderThread = Environment.CurrentManagedThreadId;
         if (remoteSession != session || epoch != session.Epoch)
@@ -246,7 +258,7 @@ internal sealed class MasterImpactFeed
             pending.Clear();
             received = splashes = 0;
         }
-        if (optionsField.GetValue(host) is not { } options || bloodField.GetValue(options) is not true)
+        if (optionsField(host) is not { } options || !bloodField(options))
         {
             pending.Clear();
             scene.Clear();
@@ -261,8 +273,11 @@ internal sealed class MasterImpactFeed
             pending.Dequeue();
             float edged = hit.Damage.Cut + hit.Damage.Pierce;
             if (now - hit.Tick * step > MaxHitAge || !hit.VictimWasAlive || hit.Part < 0
-                || !float.IsFinite(edged) || edged <= 0
-                || session.CurrentSnapshot.Characters.FirstOrDefault(c => c.Id == hit.Victim) is not { Appearance: { } look } victim) continue;
+                || !float.IsFinite(edged) || edged <= 0) continue;
+            CharacterSnapshot? found = null;
+            foreach (var candidate in session.CurrentSnapshot.Characters)
+                if (candidate.Id == hit.Victim) { found = candidate; break; }
+            if (found is not { Appearance: { } look } victim) continue;
             var (race, parts) = Race(look.Race);
             if (hit.Part >= parts.Length || race.IsRobot || race.BleedRate <= 0 || Prosthetic(victim, parts[hit.Part])) continue;
             var part = parts[hit.Part];
@@ -276,10 +291,11 @@ internal sealed class MasterImpactFeed
 
     void Update(object host)
     {
-        if (sessionField.GetValue(host) is ClientSession { HasWorld: false } remote) { UpdateReplica(host, remote); return; }
+        var sessionObj = sessionField(host);
+        if (sessionObj is ClientSession { HasWorld: false } remote) { UpdateReplica(host, remote); return; }
         remoteSession = null;
-        if (sessionField.GetValue(host) is not WorldSession session || gpuField.GetValue(host) is not { } gpu
-            || charactersField.GetValue(gpu) is not { } renderer || terrainField.GetValue(gpu) is not TerrainRenderer terrain) return;
+        if (sessionObj is not WorldSession session || gpuField(host) is not { } gpu
+            || charactersField(gpu) is not { } renderer || terrainField(gpu) is not TerrainRenderer terrain) return;
         drawnHost = host;
         renderThread = Environment.CurrentManagedThreadId;
         if (!ReferenceEquals(world, session.World))
@@ -293,13 +309,13 @@ internal sealed class MasterImpactFeed
         }
 
         double now = effectsTime = (session.ShownTick + session.SimulationAlpha) * world.TickSeconds;
-        if (StockBowelSave.HasPending(world) && rendererRigs?.Invoke(renderer, null) is CharacterRigs setup)
+        if (StockBowelSave.HasPending(world) && rendererRigs is not null && rendererRigs(renderer) is CharacterRigs setup)
             (tissues ??= new(folder)).Restore(host, session, setup, now);
         float Ground(Vector3 position) => terrain.HeightAt(position.X, position.Z);
-        bool bloodEnabled = optionsField.GetValue(host) is { } options && bloodField.GetValue(options) is true;
+        bool bloodEnabled = optionsField(host) is { } options && bloodField(options);
         if (!bloodEnabled) { scene.Blood.Clear(); splinters.Clear(); }
         else if (!particlesDisabled) splinters.Advance(host, gpu, renderer, now, Ground);
-        if (bloodEnabled && !particlesDisabled) StockStumpSpurts.Advance(gpu, terrain, decalStoreField?.GetValue(gpu) as TerrainDecalStore, now);
+        if (bloodEnabled && !particlesDisabled) StockStumpSpurts.Advance(gpu, terrain, decalStoreField?.Invoke(gpu) as TerrainDecalStore, now);
         else StockStumpSpurts.Clear();
         if (pending.Count == 0 && scene.Blood.Drops.Count == 0 && scene.Blood.SourceCount == 0 && scene.Blood.Streams.Count == 0 && scene.RobotSources.Count == 0 && scene.ExplosionCount == 0
             && scene.Anchors.Count == 0 && scene.Explosions.Count == 0 && tissues?.Active != true) return;
@@ -328,7 +344,7 @@ internal sealed class MasterImpactFeed
             return cut.Kind is 0 or 1 or 2 && RobotContact(cut, 1) is not null;
         }
         if (bloodEnabled && !particlesDisabled && scene.Blood.Impacts.Count > 0
-            && decalStoreField?.GetValue(gpu) is TerrainDecalStore store)
+            && decalStoreField?.Invoke(gpu) is TerrainDecalStore store)
             foreach (var impact in scene.Blood.Impacts)
             {
                 uint abgr = 0xDF000000 | Byte(impact.Colour.X) | Byte(impact.Colour.Y) << 8 | Byte(impact.Colour.Z) << 16;
@@ -383,15 +399,23 @@ internal sealed class MasterImpactFeed
         characters.Clear();
         if (robotPunches.Count != 0)
         {
-            var retainedPunches = scene.RobotSources.Where(source => source.Cut.Kind == GoreEffectCut.MechanicalPunch)
-                .Select(source => source.Cut.Owner).ToHashSet();
-            foreach (var owner in robotPunches.Keys.Where(owner => !retainedPunches.Contains(owner)).ToArray()) robotPunches.Remove(owner);
+            retainedPunches.Clear();
+            foreach (var source in scene.RobotSources)
+                if (source.Cut.Kind == GoreEffectCut.MechanicalPunch) retainedPunches.Add(source.Cut.Owner);
+            prunePunches.Clear();
+            foreach (var owner in robotPunches.Keys)
+                if (!retainedPunches.Contains(owner)) prunePunches.Add(owner);
+            foreach (var owner in prunePunches) robotPunches.Remove(owner);
         }
 
         if (robotBones.Count > scene.RobotSources.Count)
         {
-            var retained = scene.RobotSources.Select(source => (source.Cut.Owner, source.Cut.Part)).ToHashSet();
-            foreach (var key in robotBones.Keys.Where(key => !retained.Contains(key)).ToArray()) robotBones.Remove(key);
+            retainedBones.Clear();
+            foreach (var source in scene.RobotSources) retainedBones.Add((source.Cut.Owner, source.Cut.Part));
+            pruneBones.Clear();
+            foreach (var key in robotBones.Keys)
+                if (!retainedBones.Contains(key)) pruneBones.Add(key);
+            foreach (var key in pruneBones) robotBones.Remove(key);
         }
     }
 

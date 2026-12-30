@@ -176,6 +176,7 @@ internal sealed class StockBloodRivers
         public float Pooled;
         public float Dried;
         public BloodRibbonVertex[] Strip = [];
+        public readonly BloodRibbonStrip View = new([], 0, default);
     }
 
     /// <summary>
@@ -192,8 +193,21 @@ internal sealed class StockBloodRivers
 
     readonly List<River> _rivers = [];
     readonly Dictionary<(int, int), double> _resting = [];
+    readonly List<(int, int)> _restingDone = [];
+    readonly List<(Vector2 At, float Size, uint Colour, float Reach, float Life)> _nearPools = [];
+    readonly HashSet<(int, int)> _seenPools = [];
+    readonly List<(Vector2 At, float Radius, uint Colour, float Wet)> _films = [];
+    readonly List<(Vector2 At, float Radius, uint Colour, float Wet)> _keptFilms = [];
+    readonly Dictionary<(int, int), List<int>> _filmGrid = [];
+    readonly Stack<List<int>> _filmCellPool = [];
+    readonly List<BloodRibbonStrip> _filmStripPool = [];
+    Comparison<(Vector2 At, float Size, uint Colour, float Reach, float Life)>? _poolSort;
+    Vector2 _sortCentre;
     double _clock, _nextScan;
     long _serial;
+
+    int ComparePools((Vector2 At, float Size, uint Colour, float Reach, float Life) a, (Vector2 At, float Size, uint Colour, float Reach, float Life) b) =>
+        Vector2.DistanceSquared(a.At, _sortCentre).CompareTo(Vector2.DistanceSquared(b.At, _sortCentre));
 
     /// <summary>
     /// The path a stream takes from <paramref name="from"/>: steepest descent on <paramref name="height"/> in <see cref="Step"/>-unit steps over 16
@@ -235,6 +249,13 @@ internal sealed class StockBloodRivers
     {
         _rivers.Clear();
         _resting.Clear();
+        _filmGrid.Clear();
+        _filmCellPool.Clear();
+        _filmStripPool.Clear();
+        _nearPools.Clear();
+        _seenPools.Clear();
+        _films.Clear();
+        _keptFilms.Clear();
         _clock = _nextScan = 0;
     }
 
@@ -334,7 +355,10 @@ internal sealed class StockBloodRivers
                 }
             }
 
-            strips.Add(new BloodRibbonStrip(r.Strip, points * 2, Colour(r.Colour)));
+            r.View.Vertices = r.Strip;
+            r.View.Count = points * 2;
+            r.View.Colour = Colour(r.Colour);
+            strips.Add(r.View);
         }
     }
 
@@ -346,12 +370,13 @@ internal sealed class StockBloodRivers
     void Pools(List<BloodRibbonStrip> strips, TerrainDecalStore store, Vector3 focus, Func<float, float, float> height)
     {
         var centre = new Vector2(focus.X, focus.Z);
-        var pools = PoolsNear(store, centre, WetReach, expired: true);
-        pools.Sort((a, b) => Vector2.DistanceSquared(a.At, centre).CompareTo(Vector2.DistanceSquared(b.At, centre)));
+        var pools = PoolsNear(store, centre, WetReach, expired: true, _nearPools, _seenPools);
+        _sortCentre = centre;
+        pools.Sort(_poolSort ??= ComparePools);
         // Each pool its own film, the nearest first, every one of them up to the cap (the store's pools are not drawn, so a pool left out would be
         // gone: skipping those that seemed covered made pools come and go as the camera moved). Opaque, neighbours run together where they
         // overlap; one film grown over a cluster spread far past the blood and hid the footprints left beside it.
-        var films = new List<(Vector2 At, float Radius, uint Colour, float Wet)>();
+        _films.Clear();
         foreach (var (at, _, colour, reach, life) in pools)
         {
             // The film takes the pool's place (the store's pool is not drawn): wet through its life, a little duller once it has run out and is only
@@ -359,35 +384,38 @@ internal sealed class StockBloodRivers
             float wet = life > 0 ? 1 : OldWet;
             if (reach < 0.08f) continue;
             float radius = reach * WetShare;
-            if (films.Count >= MaxWetPools) break;
-            films.Add((at, radius, colour, wet));
+            if (_films.Count >= MaxWetPools) break;
+            _films.Add((at, radius, colour, wet));
         }
 
         // A pool lying within a bigger one of its colour is left out: two films there stacked into a darker patch with the smaller's rim showing.
         // Decided by the pools alone (not the camera), so a film does not come and go as the view moves.
-        var grid = new Dictionary<(int, int), List<int>>();
-        for (int i = 0; i < films.Count; i++)
+        _filmGrid.Clear();
+        for (int i = 0; i < _films.Count; i++)
         {
-            var key = ((int)MathF.Floor(films[i].At.X / 4), (int)MathF.Floor(films[i].At.Y / 4));
-            if (!grid.TryGetValue(key, out var cell)) grid[key] = cell = [];
+            var key = ((int)MathF.Floor(_films[i].At.X / 4), (int)MathF.Floor(_films[i].At.Y / 4));
+            if (!_filmGrid.TryGetValue(key, out var cell)) _filmGrid[key] = cell = _filmCellPool.Count > 0 ? _filmCellPool.Pop() : [];
             cell.Add(i);
         }
-        bool Inside((Vector2 At, float Radius, uint Colour, float Wet) f)
+        _keptFilms.Clear();
+        foreach (var f in _films)
+            if (!InsideFilm(f)) _keptFilms.Add(f);
+        int activeCells = _filmGrid.Count;
+        foreach (var cell in _filmGrid.Values)
         {
-            int cx = (int)MathF.Floor(f.At.X / 4), cz = (int)MathF.Floor(f.At.Y / 4), span = 2;
-            for (int x = cx - span; x <= cx + span; x++)
-                for (int z = cz - span; z <= cz + span; z++)
-                    if (grid.TryGetValue((x, z), out var cell))
-                        foreach (int j in cell)
-                        {
-                            var g = films[j];
-                            if (g.Radius > f.Radius && g.Colour == f.Colour && Vector2.Distance(g.At, f.At) + f.Radius <= g.Radius * 1.05f) return true;
-                        }
-            return false;
+            cell.Clear();
+            _filmCellPool.Push(cell);
         }
-        films = films.Where(f => !Inside(f)).ToList();
+        _filmGrid.Clear();
+        // Release surplus pooled cell lists after leaving a dense area so camera travel does not retain peak list count.
+        if (_filmCellPool.Count > Math.Max(64, activeCells * 2))
+        {
+            int keep = Math.Max(64, activeCells);
+            while (_filmCellPool.Count > keep) _filmCellPool.Pop();
+        }
 
-        foreach (var (at, radius, colour, wet) in films)
+        int filmSlot = 0;
+        foreach (var (at, radius, colour, wet) in _keptFilms)
         {
             float seed = (at.X * 0.37f + at.Y * 0.71f) % 6.283f;
             // Concentric rings that follow the ground, so its bumps between the middle and the rim do not show through a flat fan.
@@ -399,7 +427,9 @@ internal sealed class StockBloodRivers
             float centreHeight = height(at.X, at.Y) + PoolLift;
             for (int k = 0; k < rings; k++)
             {
-                var vertices = new BloodRibbonVertex[(sides + 1) * 2];
+                int length = (sides + 1) * 2;
+                BloodRibbonStrip strip = FilmStrip(filmSlot++, length, Colour(colour));
+                var vertices = strip.Vertices;
                 for (int i = 0; i <= sides; i++)
                 {
                     float a = i * MathF.Tau / sides;
@@ -420,9 +450,34 @@ internal sealed class StockBloodRivers
                 }
 
                 previous = vertices;
-                strips.Add(new BloodRibbonStrip(vertices, vertices.Length, Colour(colour)));
+                strips.Add(strip);
             }
         }
+        if (filmSlot * 2 < _filmStripPool.Count) _filmStripPool.RemoveRange(filmSlot, _filmStripPool.Count - filmSlot);
+    }
+
+    bool InsideFilm((Vector2 At, float Radius, uint Colour, float Wet) f)
+    {
+        int cx = (int)MathF.Floor(f.At.X / 4), cz = (int)MathF.Floor(f.At.Y / 4), span = 2;
+        for (int x = cx - span; x <= cx + span; x++)
+            for (int z = cz - span; z <= cz + span; z++)
+                if (_filmGrid.TryGetValue((x, z), out var cell))
+                    foreach (int j in cell)
+                    {
+                        var g = _films[j];
+                        if (g.Radius > f.Radius && g.Colour == f.Colour && Vector2.Distance(g.At, f.At) + f.Radius <= g.Radius * 1.05f) return true;
+                    }
+        return false;
+    }
+
+    BloodRibbonStrip FilmStrip(int slot, int length, Vector3 colour)
+    {
+        if (slot == _filmStripPool.Count) _filmStripPool.Add(new BloodRibbonStrip(new BloodRibbonVertex[length], length, colour));
+        var strip = _filmStripPool[slot];
+        if (strip.Vertices.Length != length) strip.Vertices = new BloodRibbonVertex[length];
+        strip.Count = strip.Vertices.Length;
+        strip.Colour = colour;
+        return strip;
     }
 
     /// <summary>
@@ -434,13 +489,16 @@ internal sealed class StockBloodRivers
     static readonly Dictionary<(TerrainDecalType, int), (int, int)> sizes = [];
 
     internal static List<(Vector2 At, float Size, uint Colour, float Reach, float Life)> PoolsNear(TerrainDecalStore store, Vector2 centre, float radius,
-        bool expired = false)
+        bool expired = false) =>
+        PoolsNear(store, centre, radius, expired, new List<(Vector2, float, uint, float, float)>(), new HashSet<(int, int)>());
+
+    static List<(Vector2 At, float Size, uint Colour, float Reach, float Life)> PoolsNear(TerrainDecalStore store, Vector2 centre, float radius,
+        bool expired, List<(Vector2 At, float Size, uint Colour, float Reach, float Life)> pools, HashSet<(int, int)> seen)
     {
-        var pools = new List<(Vector2, float, uint, float, float)>();
-        if (texels is null) return pools;
-        var seen = new HashSet<(int, int)>();
+        pools.Clear();
+        seen.Clear();
+        if (texels is not { } texelMethod) return pools;
         float reach = radius + TerrainDecalCells.Size;
-        var args = new object[1];
         for (float x = centre.X - reach; x <= centre.X + reach; x += TerrainDecalCells.Size)
             for (float z = centre.Y - reach; z <= centre.Y + reach; z += TerrainDecalCells.Size)
             {
@@ -458,8 +516,7 @@ internal sealed class StockBloodRivers
                     // The texture size depends on the decal's type and variant alone: asked once each.
                     if (!sizes.TryGetValue((d.Type, d.Variant), out var wh))
                     {
-                        args[0] = d;
-                        sizes[(d.Type, d.Variant)] = wh = ((int, int))texels.Invoke(store, args)!;
+                        sizes[(d.Type, d.Variant)] = wh = ((int, int))texelMethod.Invoke(store, [d])!;
                     }
                     var (w, h) = wh;
                     if (w <= 0 || h <= 0) continue;
@@ -482,7 +539,11 @@ internal sealed class StockBloodRivers
     /// </summary>
     void Start(TerrainDecalStore store, Vector2 focus, Func<float, float, float> height, float water)
     {
-        foreach (var key in _resting.Where(p => p.Value <= _clock).Select(p => p.Key).ToArray()) _resting.Remove(key);
+        _restingDone.Clear();
+        foreach (var pair in _resting)
+            if (pair.Value <= _clock) _restingDone.Add(pair.Key);
+        foreach (var key in _restingDone) _resting.Remove(key);
+        _restingDone.Clear();
         if (_rivers.Count >= MaxRivers) return;
 
         var patches = new Dictionary<(int, int), (float Sum, Vector2 At, float Biggest, uint Colour)>();

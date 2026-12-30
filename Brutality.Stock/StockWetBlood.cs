@@ -1,3 +1,4 @@
+using System.Linq.Expressions;
 using System.Numerics;
 using System.Reflection;
 using HarmonyLib;
@@ -41,6 +42,16 @@ internal static class StockWetBlood
     static FieldInfo? spriteIndex, slots;
     static FieldInfo? frameEye, frameRotation, frameLight, frameTime;
     static PropertyInfo? sceneJittered;
+    static Func<object, object?>? hostOfBloodGet, decalStoreGet, hostGpuGet, hostCameraGet, hostSessionGet, gpuTerrainGet, terrainContextGet, frameGpuGet;
+    static Func<object, Vector3>? frameEyeGet;
+    static Func<object, Matrix4x4>? frameRotationGet, frameJitteredGet;
+    static Func<object, WorldLighting>? frameLightGet;
+    static Func<object, float>? frameTimeGet;
+    static TerrainRenderer? heightTerrain;
+    static Func<float, float, float>? heightDelegate;
+    static readonly HashSet<uint> keptPoolKeys = [];
+    static Func<uint, bool>? innerAgeDrawn;
+    static readonly Func<uint, bool> combinedAgeDrawn = key => (innerAgeDrawn?.Invoke(key) ?? false) || keptPoolKeys.Contains(key);
     static long lastTick = -1;
     static Vector3 focus;
     static bool poolsHidden, hideAll;
@@ -73,6 +84,21 @@ internal static class StockWetBlood
             frameTime = Need(state, "Time");
             sceneJittered = AccessTools.Property(scene, "Jittered") ?? throw new MissingMemberException(scene.Name, "Jittered");
 
+            hostOfBloodGet = FieldGetter(hostOfBlood);
+            decalStoreGet = FieldGetter(decalStore);
+            hostGpuGet = FieldGetter(hostGpu);
+            hostCameraGet = FieldGetter(hostCamera);
+            hostSessionGet = FieldGetter(hostSession);
+            gpuTerrainGet = FieldGetter(gpuTerrain);
+            terrainContextGet = FieldGetter(terrainContext);
+            frameEyeGet = UnboxGetter<Vector3>(state, frameEye, null);
+            frameRotationGet = UnboxGetter<Matrix4x4>(state, frameRotation, null);
+            frameLightGet = UnboxGetter<WorldLighting>(state, frameLight, null);
+            frameTimeGet = UnboxGetter<float>(state, frameTime, null);
+            frameJitteredGet = UnboxGetter<Matrix4x4>(scene, AccessTools.Field(scene, "<Jittered>k__BackingField"), sceneJittered);
+            var frameGpu = AccessTools.Field(state, "Gpu");
+            frameGpuGet = frameGpu is null ? null : UnboxGetter<object?>(state, frameGpu, null);
+
             context.Harmony.Patch(AccessTools.Method(blood, "UpdateBlood"), postfix: new(typeof(StockWetBlood), nameof(AfterBlood)));
             context.Harmony.Patch(AccessTools.Method(blood, "BloodForNewWorld"), postfix: new(typeof(StockWetBlood), nameof(NewWorld)));
             context.Harmony.Patch(characters, prefix: new(typeof(StockWetBlood), nameof(BeforeCharacters)));
@@ -96,6 +122,21 @@ internal static class StockWetBlood
 
     static FieldInfo Need(Type type, string name) => AccessTools.Field(type, name) ?? throw new MissingFieldException(type.Name, name);
 
+    static Func<object, object?> FieldGetter(FieldInfo field)
+    {
+        var p = Expression.Parameter(typeof(object));
+        return Expression.Lambda<Func<object, object?>>(Expression.Convert(Expression.Field(Expression.Convert(p, field.DeclaringType!), field), typeof(object)), p).Compile();
+    }
+
+    /// <summary>Reads a struct field from a boxed struct argument (as Harmony passes object args) via unbox without boxing the field.</summary>
+    static Func<object, T> UnboxGetter<T>(Type structType, FieldInfo? field, PropertyInfo? property)
+    {
+        var p = Expression.Parameter(typeof(object));
+        var unbox = Expression.Unbox(p, structType);
+        Expression body = field is not null ? Expression.Field(unbox, field) : Expression.Call(unbox, property!.GetGetMethod(true)!);
+        return Expression.Lambda<Func<object, T>>(body.Type == typeof(T) ? body : Expression.Convert(body, typeof(T)), p).Compile();
+    }
+
     static void AfterBlood(object __instance)
     {
         try
@@ -103,23 +144,27 @@ internal static class StockWetBlood
             StockBloodRivers.Enabled = Rivers();
             StockBloodRivers.WetPools = Pools() && Shown();
             hideAll = !Shown();
-            var host = hostOfBlood!.GetValue(__instance);
-            var gpu = host is null ? null : hostGpu!.GetValue(host);
-            if (gpu is null || gpuTerrain!.GetValue(gpu) is not TerrainRenderer terrain || decalStore!.GetValue(__instance) is not TerrainDecalStore store)
+            var host = hostOfBloodGet!(__instance);
+            if (host is null || hostGpuGet!(host) is not { } gpu || gpuTerrainGet!(gpu) is not TerrainRenderer terrain || decalStoreGet!(__instance) is not TerrainDecalStore store)
             {
                 strips.Clear();
                 return;
             }
 
-            if (hostCamera!.GetValue(host) is WorldCamera camera) focus = camera.Target;
+            if (hostCameraGet!(host) is WorldCamera camera) focus = camera.Target;
             float dt = 0;
-            if (hostSession!.GetValue(host) is WorldSession { World: { } world })
+            if (hostSessionGet!(host) is WorldSession { World: { } world })
             {
                 if (lastTick >= 0 && world.Tick > lastTick) dt = (world.Tick - lastTick) * world.TickSeconds;
                 lastTick = world.Tick;
             }
 
-            Func<float, float, float> height = terrain.HeightAt;
+            if (!ReferenceEquals(heightTerrain, terrain) || heightDelegate is null)
+            {
+                heightTerrain = terrain;
+                heightDelegate = terrain.HeightAt;
+            }
+            var height = heightDelegate;
             ground = height;
             if (dt > 0) rivers.Update(store, focus, dt, height, WorldWater.Height, random);
             rivers.Strips(strips, height, store, focus);
@@ -153,26 +198,25 @@ internal static class StockWetBlood
         lastTick = -1;
     }
 
-    static void BeforeCharacters(object[] __args)
+    static void BeforeCharacters(object __0, object __1)
     {
         if (strips.Count == 0 || rendererFailed) return;
         try
         {
-            object f = __args[0], s = __args[1];
             if (renderer is null)
             {
                 // The host's GPU context, through the terrain renderer every world frame has.
-                var gpuObject = AccessTools.Field(f.GetType(), "Gpu")?.GetValue(f);
-                if (gpuObject is null || gpuTerrain!.GetValue(gpuObject) is not TerrainRenderer terrain
-                    || terrainContext!.GetValue(terrain) is not IGpuContext context) return;
+                var gpuObject = frameGpuGet?.Invoke(__0);
+                if (gpuObject is null || gpuTerrainGet!(gpuObject) is not TerrainRenderer terrain
+                    || terrainContextGet!(terrain) is not IGpuContext context) return;
                 renderer = new StockBloodRibbon(context);
             }
 
-            var eye = (Vector3)frameEye!.GetValue(f)!;
-            var relative = (Matrix4x4)frameRotation!.GetValue(f)! * (Matrix4x4)sceneJittered!.GetValue(s)!;
-            var light = (WorldLighting)frameLight!.GetValue(f)!;
+            var eye = frameEyeGet!(__0);
+            var relative = frameRotationGet!(__0) * frameJitteredGet!(__1);
+            var light = frameLightGet!(__0);
             // The host's world time is in days of 600 seconds (WorldFrame.SecondsPerTimeUnit).
-            float seconds = (float)((float)frameTime!.GetValue(f)! * 600.0 % 3600);
+            float seconds = (float)(frameTimeGet!(__0) * 600.0 % 3600);
             renderer.Draw(strips, relative, eye, light, seconds);
         }
         catch (Exception error)
@@ -238,16 +282,16 @@ internal static class StockWetBlood
         return (abgr & 0xFF000000) | Part(16) | Part(8) | Part(0);
     }
 
-    static void BeforeAge(ref Func<uint, bool> drawn)
+    static void BeforeAge(TerrainDecalStore __instance, float dt, ref Func<uint, bool> drawn)
     {
-        if (!StockBloodRivers.WetPools) return;
-        var kept = new HashSet<uint>();
+        if (!StockBloodRivers.WetPools || dt <= 0 || __instance.Count == 0) return;
+        keptPoolKeys.Clear();
         float step = TerrainDecalCells.Size;
         for (float x = focus.X - KeptReach; x <= focus.X + KeptReach + step; x += step)
             for (float z = focus.Z - KeptReach; z <= focus.Z + KeptReach + step; z += step)
-                kept.Add(TerrainDecalCells.Key(x, z));
-        var inner = drawn;
-        drawn = key => inner(key) || kept.Contains(key);
+                keptPoolKeys.Add(TerrainDecalCells.Key(x, z));
+        innerAgeDrawn = drawn;
+        drawn = combinedAgeDrawn;
     }
 
     static int logged;

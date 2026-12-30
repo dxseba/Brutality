@@ -23,8 +23,11 @@ internal sealed class StockWeaponPresentation
     static StockWeaponPresentation? installed;
     readonly ConditionalWeakTable<object, Display> displays = new();
     readonly ConditionalWeakTable<WeaponStainCharacter, Request> requests = new();
-    readonly FieldInfo session, contentAssets, graphicsOptions, blood, loadedAssets, assetParts;
-    readonly MethodInfo renderer, rigs, drawKey;
+    readonly Func<object, object?> session, contentAssets, graphicsOptions, loadedAssets, assetParts, rendererGet, rigsGet;
+    readonly Func<object, bool> blood;
+    readonly List<long> staleKeys = [];
+    readonly HashSet<long> visibleKeys = [];
+    readonly HashSet<Key> activeVariantKeys = [];
     readonly bool trace = Environment.GetEnvironmentVariable("MEITOU_BRUTALITY_TRACE_HITS") == "1";
 
     readonly record struct Key(CharacterAppearance Original, string Pigments);
@@ -40,6 +43,8 @@ internal sealed class StockWeaponPresentation
         public readonly World World = world;
         public readonly object Renderer = renderer;
         public readonly Dictionary<Key, Variant?> Variants = [];
+        public readonly Dictionary<Key, long> Touched = [];
+        public long Clock;
         public readonly Dictionary<long, Prior> Shown = [];
         public readonly Dictionary<long, WeaponStainCharacter> ByKey = [];
         public readonly Lazy<WeaponBloodGeometry> Geometry = new(() => new(LoadSplatter(assets), StockWeaponWetness.Enabled));
@@ -50,15 +55,16 @@ internal sealed class StockWeaponPresentation
 
     StockWeaponPresentation(Type host, Type characters)
     {
-        session = Field(host, "Session");
-        contentAssets = AccessTools.GetDeclaredFields(host).Single(field => field.FieldType == typeof(AssetLocator));
-        graphicsOptions = AccessTools.GetDeclaredFields(host).Single(f => f.FieldType.Name == "WorldOptions");
-        blood = Field(graphicsOptions.FieldType, "MeitouBlood");
-        renderer = AccessTools.PropertyGetter(host, "ActiveCharacters") ?? throw new MissingMethodException("GameHost.ActiveCharacters");
-        rigs = AccessTools.PropertyGetter(characters, "Rigs") ?? throw new MissingMethodException("CharacterRenderer.Rigs");
-        drawKey = StockHostParts.Method("DrawKey", typeof(CharacterId));
-        loadedAssets = Field(characters, "_assets");
-        assetParts = Field(loadedAssets.FieldType.GetGenericArguments()[1], "Parts");
+        session = StockHostParts.FieldOf<object?>(Field(host, "Session"));
+        contentAssets = StockHostParts.FieldOf<object?>(AccessTools.GetDeclaredFields(host).Single(field => field.FieldType == typeof(AssetLocator)));
+        var optionsInfo = AccessTools.GetDeclaredFields(host).Single(f => f.FieldType.Name == "WorldOptions");
+        graphicsOptions = StockHostParts.FieldOf<object?>(optionsInfo);
+        blood = StockHostParts.FieldOf<bool>(Field(optionsInfo.FieldType, "MeitouBlood"));
+        rendererGet = StockHostParts.Getter0<object?>(AccessTools.PropertyGetter(host, "ActiveCharacters") ?? throw new MissingMethodException("GameHost.ActiveCharacters"));
+        rigsGet = StockHostParts.Getter0<object?>(AccessTools.PropertyGetter(characters, "Rigs") ?? throw new MissingMethodException("CharacterRenderer.Rigs"));
+        var assetsInfo = Field(characters, "_assets");
+        loadedAssets = StockHostParts.FieldOf<object?>(assetsInfo);
+        assetParts = StockHostParts.FieldOf<object?>(Field(assetsInfo.FieldType.GetGenericArguments()[1], "Parts"));
     }
 
     internal static bool Install(ModContext context)
@@ -84,16 +90,16 @@ internal sealed class StockWeaponPresentation
 
     void Draw(object host, CharacterDrawList list)
     {
-        if (session.GetValue(host) is not WorldSession shown) return;
+        if (session(host) is not WorldSession shown) return;
         displays.TryGetValue(host, out var display);
         if (display is not null && !ReferenceEquals(display.World, shown.World))
         {
             Reset(host);
             display = null;
         }
-        if (graphicsOptions.GetValue(host) is not { } options || blood.GetValue(options) is not true
+        if (graphicsOptions(host) is not { } options || !blood(options)
             || WeaponBloodState.For(shown.World)?.FrameAt(shown.ShownTick) is not { Characters.Count: > 0 } frame
-            || renderer.Invoke(host, null) is not { } chars || contentAssets.GetValue(host) is not AssetLocator assets)
+            || rendererGet(host) is not { } chars || contentAssets(host) is not AssetLocator assets)
             return;
 
         if (display is not null && !ReferenceEquals(display.Renderer, chars))
@@ -102,18 +108,23 @@ internal sealed class StockWeaponPresentation
             display = null;
         }
         display ??= displays.GetValue(host, _ => new(shown.World, chars, assets));
+        display.Clock++;
         FinishPaint(display);
         if (!ReferenceEquals(display.Frame, frame))
         {
             display.Frame = frame;
             display.ByKey.Clear();
             foreach (var (owner, stain) in frame.Characters)
-                if (drawKey.Invoke(StockHostParts.Target(host, drawKey), [owner]) is long key) display.ByKey.Add(key, stain);
-            foreach (long key in display.Shown.Keys.Where(key => !display.ByKey.ContainsKey(key)).ToArray())
-                display.Shown.Remove(key);
+                display.ByKey.Add(StockHostParts.DrawKey(host, owner), stain);
+            staleKeys.Clear();
+            foreach (long key in display.Shown.Keys)
+                if (!display.ByKey.ContainsKey(key)) staleKeys.Add(key);
+            foreach (long key in staleKeys) display.Shown.Remove(key);
+            staleKeys.Clear();
         }
-        if (loadedAssets.GetValue(chars) is not IDictionary loaded) return;
+        if (loadedAssets(chars) is not IDictionary loaded) return;
 
+        bool noRoomThisFrame = false;
         int count = list.Items.Count;
         for (int i = 0; i < count; i++)
         {
@@ -124,6 +135,7 @@ internal sealed class StockWeaponPresentation
             if (request.Stains.Count == 0) continue;
             if (display.Variants.TryGetValue(request.Key, out var variant))
             {
+                display.Touched[request.Key] = display.Clock;
                 if (variant is not null && IsReady(display, request.Key, variant, loaded))
                 {
                     display.Shown[item.Key] = new(request, variant);
@@ -133,13 +145,20 @@ internal sealed class StockWeaponPresentation
                 if (variant is not null && display.Variants[request.Key] is not null)
                     list.Add(item with { Key = variant.StagingKey, Appearance = variant.Look, Hidden = true });
             }
-            else if (display.Pending is null && display.Variants.Count < MaximumVariants
-                && StockHeadMeshes.CanCreate && rigs.Invoke(chars, null) is CharacterRigs stockRigs)
+            // Check CanCreate and Rigs before evicting so a blocked paint does not drop a cached look.
+            // Once eviction returns false, no remaining item on this frame can free a protected slot.
+            else if (display.Pending is null && !noRoomThisFrame
+                && StockHeadMeshes.CanCreate && rigsGet(chars) is CharacterRigs stockRigs)
             {
-                var cancel = new CancellationTokenSource();
-                var geometry = display.Geometry;
-                var token = cancel.Token;
-                display.Pending = new(request, Task.Run(() => Paint(request, stockRigs, geometry.Value, token), token), cancel);
+                if (!MakeRoomForVariant(display, list, count))
+                    noRoomThisFrame = true;
+                else
+                {
+                    var cancel = new CancellationTokenSource();
+                    var geometry = display.Geometry;
+                    var token = cancel.Token;
+                    display.Pending = new(request, Task.Run(() => Paint(request, stockRigs, geometry.Value, token), token), cancel);
+                }
             }
             if (display.Shown.TryGetValue(item.Key, out var prior) && SameItems(prior.Request, request))
                 list.Items[i] = item with { Appearance = prior.Variant.Look };
@@ -150,7 +169,7 @@ internal sealed class StockWeaponPresentation
     {
         if (variant.Ready) return true;
         if (!loaded.Contains(variant.Look)) return false;
-        if (loaded[variant.Look] is { } asset && assetParts.GetValue(asset) is ICollection parts
+        if (loaded[variant.Look] is { } asset && assetParts(asset) is ICollection parts
             && parts.Count == variant.Look.Parts.Count + 1)
         {
             variant.Ready = true;
@@ -173,6 +192,54 @@ internal sealed class StockWeaponPresentation
             Console.WriteLine($"Brutality stock weapon stain paint unavailable: {fault.GetBaseException().Message}");
         else _ = pending.Work.Exception;
         display.Variants.Add(pending.Request.Key, variant is null ? null : new(variant, long.MinValue | (1L << 51) | ++display.Serial));
+        display.Touched[pending.Request.Key] = display.Clock;
+    }
+
+    /// <summary>True when a new variant slot is free; at the cap, evicts the least recently used variant not visible this frame and retires it.</summary>
+    bool MakeRoomForVariant(Display display, CharacterDrawList list, int visibleCount)
+    {
+        if (display.Variants.Count < MaximumVariants) return true;
+        visibleKeys.Clear();
+        activeVariantKeys.Clear();
+        int limit = Math.Min(visibleCount, list.Items.Count);
+        for (int i = 0; i < limit; i++)
+        {
+            var item = list.Items[i];
+            if (item.Hidden) continue;
+            visibleKeys.Add(item.Key);
+            if (display.ByKey.TryGetValue(item.Key, out var stain) && ReferenceEquals(item.Appearance, stain.Appearance)
+                && requests.TryGetValue(stain, out var req))
+                activeVariantKeys.Add(req.Key);
+        }
+        foreach (var pair in display.Shown)
+            if (visibleKeys.Contains(pair.Key))
+                activeVariantKeys.Add(pair.Value.Request.Key);
+
+        bool found = false;
+        Key oldestKey = default;
+        Variant? oldestVariant = null;
+        long oldestStamp = long.MaxValue;
+        foreach (var pair in display.Variants)
+        {
+            if (activeVariantKeys.Contains(pair.Key)) continue;
+            long stamp = display.Touched.GetValueOrDefault(pair.Key, 0);
+            if (stamp == display.Clock) continue;
+            if (stamp < oldestStamp) { found = true; oldestStamp = stamp; oldestKey = pair.Key; oldestVariant = pair.Value; }
+        }
+        visibleKeys.Clear();
+        activeVariantKeys.Clear();
+        if (!found) return false;
+        display.Variants.Remove(oldestKey);
+        display.Touched.Remove(oldestKey);
+        // Drop off-screen Shown entries referencing the evicted variant so a returning character cannot fall back to a retired look.
+        staleKeys.Clear();
+        foreach (var pair in display.Shown)
+            if (EqualityComparer<Key>.Default.Equals(pair.Value.Request.Key, oldestKey))
+                staleKeys.Add(pair.Key);
+        foreach (long key in staleKeys) display.Shown.Remove(key);
+        staleKeys.Clear();
+        if (oldestVariant is not null) StockHeadMeshes.Retire(oldestVariant.Look);
+        return true;
     }
 
     void Reset(object host)

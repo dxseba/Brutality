@@ -124,6 +124,7 @@ internal sealed class StockWeaponPresentation
         }
         if (loadedAssets(chars) is not IDictionary loaded) return;
 
+        bool noRoomThisFrame = false;
         int count = list.Items.Count;
         for (int i = 0; i < count; i++)
         {
@@ -144,13 +145,20 @@ internal sealed class StockWeaponPresentation
                 if (variant is not null && display.Variants[request.Key] is not null)
                     list.Add(item with { Key = variant.StagingKey, Appearance = variant.Look, Hidden = true });
             }
-            else if (display.Pending is null && MakeRoomForVariant(display, list, count)
+            // Check CanCreate and Rigs before evicting so a blocked paint does not drop a cached look.
+            // Once eviction returns false, no remaining item on this frame can free a protected slot.
+            else if (display.Pending is null && !noRoomThisFrame
                 && StockHeadMeshes.CanCreate && rigsGet(chars) is CharacterRigs stockRigs)
             {
-                var cancel = new CancellationTokenSource();
-                var geometry = display.Geometry;
-                var token = cancel.Token;
-                display.Pending = new(request, Task.Run(() => Paint(request, stockRigs, geometry.Value, token), token), cancel);
+                if (!MakeRoomForVariant(display, list, count))
+                    noRoomThisFrame = true;
+                else
+                {
+                    var cancel = new CancellationTokenSource();
+                    var geometry = display.Geometry;
+                    var token = cancel.Token;
+                    display.Pending = new(request, Task.Run(() => Paint(request, stockRigs, geometry.Value, token), token), cancel);
+                }
             }
             if (display.Shown.TryGetValue(item.Key, out var prior) && SameItems(prior.Request, request))
                 list.Items[i] = item with { Appearance = prior.Variant.Look };

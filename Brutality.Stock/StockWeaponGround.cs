@@ -28,6 +28,7 @@ internal sealed class StockWeaponGround
     readonly FieldInfo session, groundPoses, graphics, blood, assets, cache, status, placements;
     readonly MethodInfo objects, getMesh, requestMesh, showGround, hasRuntime;
     readonly List<int> staleShown = [];
+    readonly HashSet<PaintKey> activeGroundPaints = [];
     readonly object resident, failed;
     readonly bool trace = Environment.GetEnvironmentVariable("MEITOU_BRUTALITY_TRACE_HITS") == "1";
 
@@ -208,6 +209,7 @@ internal sealed class StockWeaponGround
             display.Pending = null;
         }
         if (state.Stains.Count == 0 && display.Shown.Count == 0) return;
+        bool noRoomThisFrame = false;
         foreach (var item in snapshot.GroundItems)
         {
             if (!poses.TryGetValue(item.Id, out var pose)) continue;
@@ -241,39 +243,42 @@ internal sealed class StockWeaponGround
                 else if (!Equals(current, failed)) requestMesh.Invoke(meshCache, [entry.Mesh, 0f]);
                 continue;
             }
-            if (display.Pending is not null || !MakeRoomForPaint(display) || !StockHeadMeshes.CanCreate
+            // Check CanCreate and record lookup before evicting, and stop retrying once all paints are in use this frame.
+            if (display.Pending is not null || noRoomThisFrame || !StockHeadMeshes.CanCreate
                 || data.Find(item.Record) is not { } record) continue;
+            if (!MakeRoomForPaint(display))
+            {
+                noRoomThisFrame = true;
+                continue;
+            }
             var resources = display;
             display.Pending = new(key, Task.Run(() => Build(record, stain with { Blood = tint, Revision = pigment }, art, resources.Geometry.Value)));
         }
     }
 
     /// <summary>True when a new paint slot is free; at the cap, evicts the least recently used paint not used by a shown ground weapon.</summary>
-    static bool MakeRoomForPaint(Display display)
+    bool MakeRoomForPaint(Display display)
     {
         if (display.Variants.Count < MaximumPaints) return true;
+        activeGroundPaints.Clear();
+        foreach (var paintKey in display.Shown.Values)
+            activeGroundPaints.Add(paintKey);
         bool found = false;
         PaintKey oldestKey = default;
         Entry? oldestEntry = null;
         long oldestStamp = long.MaxValue;
         foreach (var pair in display.Variants)
         {
-            if (InUseOnGround(display, pair.Key)) continue;
+            if (activeGroundPaints.Contains(pair.Key)) continue;
             long stamp = display.Touched.GetValueOrDefault(pair.Key, 0);
             if (stamp < oldestStamp) { found = true; oldestStamp = stamp; oldestKey = pair.Key; oldestEntry = pair.Value; }
         }
+        activeGroundPaints.Clear();
         if (!found) return false;
         display.Variants.Remove(oldestKey);
         display.Touched.Remove(oldestKey);
         if (oldestEntry is not null) StockHeadMeshes.RetireGroundWeapon(oldestEntry.Path);
         return true;
-    }
-
-    static bool InUseOnGround(Display display, PaintKey key)
-    {
-        foreach (var pair in display.Shown)
-            if (pair.Value == key) return true;
-        return false;
     }
 
     internal static Paint? Build(GameRecord record, WeaponStainView stain, AssetLocator art, WeaponBloodGeometry geometry, bool preserveGroundMesh = false)

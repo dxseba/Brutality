@@ -48,6 +48,9 @@ jobs:
       - name: Check latest stable release
         run: |
           set -o pipefail
+          # DeviceBuffer signatures require Vulkan metadata from the same Meitou release.
+          sed -i 's/base == "0Harmony.dll"/base in ("0Harmony.dll", "Silk.NET.Vulkan.dll")/' checker/scripts/meitou_compat.py
+          grep -Fq 'Silk.NET.Vulkan.dll' checker/scripts/meitou_compat.py
           python3 -I port/.github/meitou.py | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:

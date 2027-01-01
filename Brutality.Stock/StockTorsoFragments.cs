@@ -31,7 +31,7 @@ internal sealed class StockTorsoFragments
     readonly FieldInfo? viewProjection;
     readonly FieldInfo parts, attachCount, attachIndex, partBone, partOffset, buildEye, stateWorld;
     readonly bool motionHistory;
-    readonly MethodInfo renderer, rigs, drawKey, lastDrawn, bonePosition, prefetch;
+    readonly MethodInfo renderer, rigs, lastDrawn, bonePosition, prefetch;
     readonly Type stateType;
     readonly bool trace = Environment.GetEnvironmentVariable("MEITOU_BRUTALITY_TRACE_HITS") == "1";
     bool anatomyWarmRequested;
@@ -135,7 +135,6 @@ internal sealed class StockTorsoFragments
         rigs = AccessTools.PropertyGetter(chars, "Rigs") ?? throw new MissingMemberException("CharacterRenderer.Rigs");
         prefetch = AccessTools.Method(chars, "Prefetch", [typeof(CharacterAppearance), typeof(bool)])
             ?? Method(chars, "Prefetch", typeof(CharacterAppearance));
-        drawKey = StockHostParts.Method("DrawKey", typeof(CharacterId));
         lastDrawn = Method(chars, "LastDrawn", typeof(long), typeof(string));
         bonePosition = Method(chars, "BonePosition", typeof(long), typeof(string));
         states = Field(chars, "_states"); assets = Field(chars, "_assets"); stamp = Field(chars, "_updateStamp");
@@ -311,8 +310,8 @@ internal sealed class StockTorsoFragments
         foreach (var actor in actors)
         {
             if (actor is not { Body.Dead: true } || display.Attempted.Contains(actor.Id)
-                || !Cut(shown, actor.Id, out var request)
-                || drawKey.Invoke(StockHostParts.Target(host, drawKey), [actor.Id]) is not long key) continue;
+                || !Cut(shown, actor.Id, out var request)) continue;
+            long key = StockHostParts.DrawKey(host, actor.Id);
             bool retry = display.Retries.TryGetValue(actor.Id, out var previous);
             if (retry && Stopwatch.GetElapsedTime(previous.Started).TotalSeconds < .5 * previous.Count) continue;
             bool dormant = display.DormantCuts.TryGetValue(actor.Id, out var old);
@@ -618,7 +617,7 @@ internal sealed class StockTorsoFragments
                 }
             }
             piece.HasRestingPalette = resting;
-            long key = !target.IsNone && drawKey.Invoke(StockHostParts.Target(host, drawKey), [target]) is long characterKey ? characterKey : piece.Look.Key;
+            long key = !target.IsNone ? StockHostParts.DrawKey(host, target) : piece.Look.Key;
             if (piece.DrawKey != key) drawn.Remove(piece.DrawKey);
             if (piece.Target != target && !piece.Target.IsNone) if (display.World != null) StockTorsoProxies.ForgetDrawn(display.World, piece.Target);
             piece.DrawKey = key;
@@ -664,8 +663,8 @@ internal sealed class StockTorsoFragments
         var outside = Vector3.Cross(Vector3.UnitY, forward);
         const float outwardBias = .4f;
         var armNormal = Vector3.Normalize(Vector3.UnitY + outside * outwardBias);
-        if (drawKey.Invoke(StockHostParts.Target(host, drawKey), [carrier.Id]) is long carrierKey
-            && bonePosition.Invoke(display.Renderer, [carrierKey, "Bip01 L UpperArm"]) is Vector3 shoulder
+        long carrierKey = StockHostParts.DrawKey(host, carrier.Id);
+        if (bonePosition.Invoke(display.Renderer, [carrierKey, "Bip01 L UpperArm"]) is Vector3 shoulder
             && bonePosition.Invoke(display.Renderer, [carrierKey, "Bip01 L Forearm"]) is Vector3 elbow)
         {
             var direction = elbow - shoulder;

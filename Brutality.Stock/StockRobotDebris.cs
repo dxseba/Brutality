@@ -30,7 +30,7 @@ internal sealed class StockRobotDebris
     readonly FieldInfo session, gpu, debris, debrisList, gpuContext, textures, nativeHeads, headFrom, headStart, headBody, headVelocity, headSpin;
     readonly FieldInfo rendererStates, stateBones, options, noParticles, metalRenderer, battle, assets;
     readonly PropertyInfo isFlat;
-    readonly MethodInfo rgba8, drawKey, activeRenderer, bonePosition, lastDrawn, loadTexture;
+    readonly MethodInfo rgba8, activeRenderer, bonePosition, lastDrawn, loadTexture;
     readonly ConstructorInfo textureConstructor;
     readonly ConditionalWeakTable<object, Scene> scenes = new();
     readonly ConditionalWeakTable<object, object> headsSeen = new();
@@ -82,7 +82,6 @@ internal sealed class StockRobotDebris
         metalRenderer = Field(host, "MetalRenderer");
         battle = Field(host, "Battle");
         isFlat = AccessTools.Property(battle.FieldType, "IsFlat") ?? throw new MissingMemberException(battle.FieldType.Name, "IsFlat");
-        drawKey = StockHostParts.Method("DrawKey", typeof(CharacterId));
         activeRenderer = AccessTools.PropertyGetter(host, "ActiveCharacters") ?? throw new MissingMemberException("ActiveCharacters");
         bonePosition = Method(renderer, "BonePosition", typeof(long), typeof(string));
         lastDrawn = Method(renderer, "LastDrawn", typeof(long), typeof(string));
@@ -178,8 +177,9 @@ internal sealed class StockRobotDebris
     {
         if (!look.Headless || !look.Race.GetBool("is robot") || !Enabled(host)
             || session.GetValue(host) is not WorldSession shown || nativeHeads.GetValue(decapitation) is not IList { Count: > 0 } heads
-            || heads[heads.Count - 1] is not { } head || drawKey.Invoke(StockHostParts.Target(host, drawKey), [actor.Id]) is not long key
-            || headFrom.GetValue(head) is not long from || key != from || headStart.GetValue(head) is not Vector3 start
+            || heads[heads.Count - 1] is not { } head) return;
+        long key = StockHostParts.DrawKey(host, actor.Id);
+        if (headFrom.GetValue(head) is not long from || key != from || headStart.GetValue(head) is not Vector3 start
             || headsSeen.TryGetValue(head, out _)) return;
         headsSeen.Add(head, new());
         var (blood, parts) = Race(look.Race);
@@ -220,8 +220,9 @@ internal sealed class StockRobotDebris
 
     CutFluidContact? Retained(object host, CharacterId owner, string boneName, int bone, Vector3 local, Vector3 normal)
     {
-        if (activeRenderer.Invoke(host, null) is not { } renderer || drawKey.Invoke(StockHostParts.Target(host, drawKey), [owner]) is not long key
-            || lastDrawn.Invoke(renderer, [key, boneName]) is not ValueTuple<Matrix4x4, CharacterAppearance, Vector3> shown
+        if (activeRenderer.Invoke(host, null) is not { } renderer) return null;
+        long key = StockHostParts.DrawKey(host, owner);
+        if (lastDrawn.Invoke(renderer, [key, boneName]) is not ValueTuple<Matrix4x4, CharacterAppearance, Vector3> shown
             || rendererStates.GetValue(renderer) is not IDictionary states || states[key] is not { } state
             || stateBones.GetValue(state) is not Matrix4x4[] skin || (uint)bone >= (uint)skin.Length) return null;
         var transform = skin[bone] * shown.Item1;

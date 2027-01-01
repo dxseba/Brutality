@@ -39,12 +39,40 @@ internal static class StockHostParts
     /// <summary>Compiles a typed field reader once so hot paths do not call <c>FieldInfo.GetValue</c> or box value fields per frame.</summary>
     internal static Func<object, T> FieldOf<T>(FieldInfo field) => CompiledField<T>(field);
 
+    /// <summary>Compiles a typed field writer once so hot paths do not call <c>FieldInfo.SetValue</c> or box value fields per frame.</summary>
+    internal static Action<object, T> FieldSetOf<T>(FieldInfo field) => CompiledFieldSetter<T>(field);
+
+    static Action<object, T> CompiledFieldSetter<T>(FieldInfo field)
+    {
+        var target = Expression.Parameter(typeof(object), "instance");
+        var value = Expression.Parameter(typeof(T), "value");
+        var body = Expression.Assign(Expression.Field(Expression.Convert(target, field.DeclaringType!), field), Cast(value, field.FieldType));
+        return Expression.Lambda<Action<object, T>>(body, target, value).Compile();
+    }
+
+    /// <summary>Compiles an enum field reader to its underlying int once, so per-frame comparisons do not box the enum.</summary>
+    internal static Func<object, int> EnumFieldOf(FieldInfo field)
+    {
+        var target = Expression.Parameter(typeof(object), "instance");
+        var body = Expression.Convert(Expression.Field(Expression.Convert(target, field.DeclaringType!), field), typeof(int));
+        return Expression.Lambda<Func<object, int>>(body, target).Compile();
+    }
+
     /// <summary>Compiles a parameterless method call on an explicit target object once.</summary>
     internal static Func<object, TResult> Getter0<TResult>(MethodInfo method)
     {
         var target = Expression.Parameter(typeof(object), "target");
         var call = Expression.Call(Expression.Convert(target, method.DeclaringType!), method);
         return Expression.Lambda<Func<object, TResult>>(Cast(call, typeof(TResult)), target).Compile();
+    }
+
+    /// <summary>Compiles a one-argument method call on an explicit target object once, without <c>object[]</c> argument arrays.</summary>
+    internal static Func<object, TArg, TResult> Method1<TArg, TResult>(MethodInfo method)
+    {
+        var target = Expression.Parameter(typeof(object), "target");
+        var a1 = Expression.Parameter(typeof(TArg), "arg1");
+        var call = Expression.Call(Expression.Convert(target, method.DeclaringType!), method, Cast(a1, method.GetParameters()[0].ParameterType));
+        return Expression.Lambda<Func<object, TArg, TResult>>(Cast(call, typeof(TResult)), target, a1).Compile();
     }
 
     /// <summary>Compiles a two-argument method call on an explicit target object once, without <c>object[]</c> argument arrays.</summary>
@@ -56,6 +84,38 @@ internal static class StockHostParts
         var parameters = method.GetParameters();
         var call = Expression.Call(Expression.Convert(target, method.DeclaringType!), method, Cast(a1, parameters[0].ParameterType), Cast(a2, parameters[1].ParameterType));
         return Expression.Lambda<Func<object, T1, T2, TResult>>(Cast(call, typeof(TResult)), target, a1, a2).Compile();
+    }
+
+    /// <summary>Compiles a void two-argument method call on an explicit target object once.</summary>
+    internal static Action<object, T1, T2> Action2<T1, T2>(MethodInfo method)
+    {
+        var target = Expression.Parameter(typeof(object), "target");
+        var a1 = Expression.Parameter(typeof(T1), "arg1");
+        var a2 = Expression.Parameter(typeof(T2), "arg2");
+        var parameters = method.GetParameters();
+        var call = Expression.Call(Expression.Convert(target, method.DeclaringType!), method, Cast(a1, parameters[0].ParameterType), Cast(a2, parameters[1].ParameterType));
+        return Expression.Lambda<Action<object, T1, T2>>(call, target, a1, a2).Compile();
+    }
+
+    /// <summary>Compiles a void three-argument method call on an explicit target object once.</summary>
+    internal static Action<object, T1, T2, T3> Action3<T1, T2, T3>(MethodInfo method)
+    {
+        var target = Expression.Parameter(typeof(object), "target");
+        var a1 = Expression.Parameter(typeof(T1), "arg1");
+        var a2 = Expression.Parameter(typeof(T2), "arg2");
+        var a3 = Expression.Parameter(typeof(T3), "arg3");
+        var parameters = method.GetParameters();
+        var call = Expression.Call(Expression.Convert(target, method.DeclaringType!), method,
+            Cast(a1, parameters[0].ParameterType), Cast(a2, parameters[1].ParameterType), Cast(a3, parameters[2].ParameterType));
+        return Expression.Lambda<Action<object, T1, T2, T3>>(call, target, a1, a2, a3).Compile();
+    }
+
+    /// <summary>Compiles a one-argument static method once, without <c>object[]</c> argument arrays.</summary>
+    internal static Func<TArg, TResult> Static1<TArg, TResult>(MethodInfo method)
+    {
+        var a1 = Expression.Parameter(typeof(TArg), "arg1");
+        var call = Expression.Call(method, Cast(a1, method.GetParameters()[0].ParameterType));
+        return Expression.Lambda<Func<TArg, TResult>>(Cast(call, typeof(TResult)), a1).Compile();
     }
 
     /// <summary>Compiles a one-argument method call on the host (or the host part field that declares it) without argument arrays.</summary>

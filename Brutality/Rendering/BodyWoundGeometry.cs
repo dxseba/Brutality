@@ -17,7 +17,7 @@ internal sealed record BodyWoundPlan(IReadOnlyList<CutVolume> Skin, IReadOnlyLis
 /// <see cref="Anchor"/> is where it flows from, a spot picked along the cut; <see cref="Centre"/>, <see cref="Along"/> (unit, bind
 /// space) and <see cref="HalfLength"/> describe the whole opening, which its blood runs start from.
 /// </summary>
-internal sealed record BodyWoundBleed(long Born, int Age, float Depth, Vertex[] Anchor, Vertex Centre, Vector3 Along, float HalfLength);
+internal sealed record BodyWoundBleed(long Born, int Age, float Depth, Vertex[] Anchor, Vertex Centre, Vector3 Along, float HalfLength, bool Restored = false);
 
 /// <summary>Projects the pinned wound marks into shallow outward-facing pockets; the opposite body surface is never opened.</summary>
 internal static class BodyWoundGeometry
@@ -28,6 +28,7 @@ internal static class BodyWoundGeometry
         bool Abdomen = false, int Segment = -1)
     {
         public long Born { get; init; }
+        public bool Restored { get; init; }
     }
     readonly record struct Frame(Vector3 Centre, Vector3 Normal, Vector3 Along, Vector3 Across, float HalfLength, float Chart, float Depth,
         int Group, float Reach);
@@ -111,7 +112,7 @@ internal static class BodyWoundGeometry
                 var well = Project(local, centre.Position + along * spot, normal, 1) ?? centre;
                 var right = Project(local, well.Position + along * .1f, normal, 1) ?? well;
                 var above = Project(local, well.Position + side * .1f, normal, 1) ?? well;
-                bleeds.Add(new(mark.Born, mark.Age, Math.Clamp(mark.Shape.Depth, 0, 1), [well, right, above], centre, along, halfLength));
+                bleeds.Add(new(mark.Born, mark.Age, Math.Clamp(mark.Shape.Depth, 0, 1), [well, right, above], centre, along, halfLength, mark.Restored));
             }
             if (!robot && mark.Shape.Kind == WoundKind.Slash)
             {
@@ -227,27 +228,27 @@ internal static class BodyWoundGeometry
         {
             var w = entry.Mark; float off = w.Age * 37 % 7 / 3f - 1;
             yield return new("Bip01 Pelvis", "Bip01 Neck", (entry.Region == 0 ? .7f : entry.Region == 1 ? .35f : .5f) + off * .13f,
-                Vector3.Normalize(new(off * .95f, 0, entry.Region == 2 ? -1 : 1)), Turn(w), w.Size, w.Age, entry.Region == 1) { Born = w.Born };
+                Vector3.Normalize(new(off * .95f, 0, entry.Region == 2 ? -1 : 1)), Turn(w), w.Size, w.Age, entry.Region == 1) { Born = w.Born, Restored = w.Restored };
         }
         foreach (var entry in state.Entries.Where(entry => entry.Region < 0).OrderByDescending(entry => entry.Mark.Age))
         {
             var w = entry.Mark; var shape = Turn(w);
-            if (w.Segment == 9) { yield return new("Bip01 Pelvis", "Bip01 Neck", w.T, w.Side, shape, w.Size, w.Age, w.T <= .54f) { Born = w.Born }; continue; }
+            if (w.Segment == 9) { yield return new("Bip01 Pelvis", "Bip01 Neck", w.T, w.Side, shape, w.Size, w.Age, w.T <= .54f) { Born = w.Born, Restored = w.Restored }; continue; }
             if (w.Segment == 8)
             {
                 float lateral = (w.Born == 0 ? w.Age : w.Born) % 2 == 0 ? .9f : -.9f;
-                yield return new("Bip01 Neck", "Bip01 Head", 2.2f + w.T, new(lateral, .5f, .2f * w.Side.Z), shape, w.Size, w.Age) { Born = w.Born };
+                yield return new("Bip01 Neck", "Bip01 Head", 2.2f + w.T, new(lateral, .5f, .2f * w.Side.Z), shape, w.Size, w.Age) { Born = w.Born, Restored = w.Restored };
                 continue;
             }
             if (ExtraSite(w) is { } site)
             {
-                yield return new(site.From, site.To, site.Along, site.Side, shape, w.Size, w.Age, Segment: w.Segment) { Born = w.Born };
+                yield return new(site.From, site.To, site.Along, site.Side, shape, w.Size, w.Age, Segment: w.Segment) { Born = w.Born, Restored = w.Restored };
                 continue;
             }
             string side = w.Segment < 2 || w.Segment is 4 or 5 ? "L" : "R";
             bool lower = (w.Segment & 1) != 0;
             var (a, b) = w.Segment < 4 ? lower ? ("Forearm", "Hand") : ("UpperArm", "Forearm") : lower ? ("Calf", "Foot") : ("Thigh", "Calf");
-            yield return new($"Bip01 {side} {a}", $"Bip01 {side} {b}", w.T, w.Side, shape, w.Size, w.Age) { Born = w.Born };
+            yield return new($"Bip01 {side} {a}", $"Bip01 {side} {b}", w.T, w.Side, shape, w.Size, w.Age) { Born = w.Born, Restored = w.Restored };
         }
     }
     /// <summary>Returns the local anatomy anchor shared by the skin and an overlying garment.</summary>

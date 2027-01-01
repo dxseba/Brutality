@@ -416,8 +416,11 @@ internal static class StockHeadMeshes
         lock (admission)
             if (meshes.TryGetValue(path, out var entry) && entry.Surface == Surface.GroundWeapon && meshes.TryRemove(path, out _))
             {
+                long bytes = EstimateBytes(entry.Mesh);
                 retainedMeshes--;
-                retainedBytes -= EstimateBytes(entry.Mesh);
+                retainedBytes -= bytes;
+                groundCommittedMeshes = Math.Max(0, groundCommittedMeshes - 1);
+                groundCommittedBytes = Math.Max(0, groundCommittedBytes - bytes);
             }
     }
 
@@ -477,8 +480,22 @@ internal static class StockHeadMeshes
     internal static IEnumerable<string> GeneratedPaths(CharacterAppearance look)
     {
         if (IsSynthetic(look.BodyMesh)) yield return look.BodyMesh;
-        foreach (var part in look.Parts)
-            if (IsSynthetic(part.Mesh)) yield return part.Mesh;
+        for (int i = 0; i < look.Parts.Count; i++)
+        {
+            string path = look.Parts[i].Mesh;
+            if (IsSynthetic(path)) yield return path;
+        }
+    }
+
+    /// <summary>Adds the synthetic mesh paths of <paramref name="look"/> without an iterator allocation.</summary>
+    internal static void AddGeneratedPaths(CharacterAppearance look, HashSet<string> into)
+    {
+        if (IsSynthetic(look.BodyMesh)) into.Add(look.BodyMesh);
+        for (int i = 0; i < look.Parts.Count; i++)
+        {
+            string path = look.Parts[i].Mesh;
+            if (IsSynthetic(path)) into.Add(path);
+        }
     }
 
     internal static string? MorphPath(string key)

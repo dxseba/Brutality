@@ -338,48 +338,54 @@ internal sealed class StockGeneratedMeshCache
             if (cache.RetiredLooks.Count == 0 && cache.RetiredPaths.Count == 0) return;
             cache.Workers.RemoveAll(task => task.IsCompleted);
             if (cache.Workers.Count != 0) return;
-            cleanCurrentLooks.Clear();
-            cleanRetiredLooks.Clear();
-            cleanRetiredPaths.Clear();
-            cleanCurrentPaths.Clear();
-            // Update has rebuilt the list for this frame. Do not dispose anything it can still draw or blend.
-            var items = list.Items;
-            for (int i = 0; i < items.Count; i++)
+            try
             {
-                var item = items[i];
-                if (StockHeadMeshes.HasGeneratedPath(item.Appearance)) cleanCurrentLooks.Add(item.Appearance);
-                if (item.BlendFrom is { } from && StockHeadMeshes.HasGeneratedPath(from)) cleanCurrentLooks.Add(from);
+                cleanCurrentLooks.Clear();
+                cleanRetiredLooks.Clear();
+                cleanRetiredPaths.Clear();
+                cleanCurrentPaths.Clear();
+                // Update has rebuilt the list for this frame. Do not dispose anything it can still draw or blend.
+                var items = list.Items;
+                for (int i = 0; i < items.Count; i++)
+                {
+                    var item = items[i];
+                    if (StockHeadMeshes.HasGeneratedPath(item.Appearance)) cleanCurrentLooks.Add(item.Appearance);
+                    if (item.BlendFrom is { } from && StockHeadMeshes.HasGeneratedPath(from)) cleanCurrentLooks.Add(from);
+                }
+                var distant = list.Distant;
+                for (int i = 0; i < distant.Count; i++)
+                {
+                    var item = distant[i];
+                    if (StockHeadMeshes.HasGeneratedPath(item.Appearance)) cleanCurrentLooks.Add(item.Appearance);
+                    if (item.BlendFrom is { } from && StockHeadMeshes.HasGeneratedPath(from)) cleanCurrentLooks.Add(from);
+                }
+                for (int i = cache.RetiredLooks.Count - 1; i >= 0 && cleanRetiredLooks.Count < RetirePerUpdate; i--)
+                {
+                    var look = cache.RetiredLooks[i];
+                    if (cleanCurrentLooks.Contains(look)) continue;
+                    cleanRetiredLooks.Add(look);
+                    cache.RetiredLooks.RemoveAt(i);
+                }
+                if (cleanRetiredLooks.Count > 0) ClearLooks(renderer, owner, cleanRetiredLooks);
+                // The earlier frame's cached assets may retain these buffers until their looks have also been retired.
+                if (cache.RetiredLooks.Count != 0) return;
+                foreach (var look in cleanCurrentLooks) StockHeadMeshes.AddGeneratedPaths(look, cleanCurrentPaths);
+                for (int i = cache.RetiredPaths.Count - 1; i >= 0 && cleanRetiredPaths.Count < RetirePerUpdate; i--)
+                {
+                    var pending = cache.RetiredPaths[i];
+                    if (cleanCurrentPaths.Contains(pending.Mesh.Path)) continue;
+                    cleanRetiredPaths.Add(pending);
+                    cache.RetiredPaths.RemoveAt(i);
+                }
+                if (cleanRetiredPaths.Count == 0) return;
+                ClearPaths(renderer, owner, cleanRetiredPaths);
+                for (int i = 0; i < cleanRetiredPaths.Count; i++) Complete(cleanRetiredPaths[i]);
+                if (trace) Console.WriteLine($"Brutality stock recycled generated meshes={cleanRetiredPaths.Count}");
             }
-            var distant = list.Distant;
-            for (int i = 0; i < distant.Count; i++)
+            finally
             {
-                var item = distant[i];
-                if (StockHeadMeshes.HasGeneratedPath(item.Appearance)) cleanCurrentLooks.Add(item.Appearance);
-                if (item.BlendFrom is { } from && StockHeadMeshes.HasGeneratedPath(from)) cleanCurrentLooks.Add(from);
+                ClearCleanScratch();
             }
-            for (int i = cache.RetiredLooks.Count - 1; i >= 0 && cleanRetiredLooks.Count < RetirePerUpdate; i--)
-            {
-                var look = cache.RetiredLooks[i];
-                if (cleanCurrentLooks.Contains(look)) continue;
-                cleanRetiredLooks.Add(look);
-                cache.RetiredLooks.RemoveAt(i);
-            }
-            if (cleanRetiredLooks.Count > 0) ClearLooks(renderer, owner, cleanRetiredLooks);
-            // The earlier frame's cached assets may retain these buffers until their looks have also been retired.
-            if (cache.RetiredLooks.Count != 0) { ClearCleanScratch(); return; }
-            foreach (var look in cleanCurrentLooks) StockHeadMeshes.AddGeneratedPaths(look, cleanCurrentPaths);
-            for (int i = cache.RetiredPaths.Count - 1; i >= 0 && cleanRetiredPaths.Count < RetirePerUpdate; i--)
-            {
-                var pending = cache.RetiredPaths[i];
-                if (cleanCurrentPaths.Contains(pending.Mesh.Path)) continue;
-                cleanRetiredPaths.Add(pending);
-                cache.RetiredPaths.RemoveAt(i);
-            }
-            if (cleanRetiredPaths.Count == 0) { ClearCleanScratch(); return; }
-            ClearPaths(renderer, owner, cleanRetiredPaths);
-            for (int i = 0; i < cleanRetiredPaths.Count; i++) Complete(cleanRetiredPaths[i]);
-            if (trace) Console.WriteLine($"Brutality stock recycled generated meshes={cleanRetiredPaths.Count}");
-            ClearCleanScratch();
         }
 
         void ClearCleanScratch()

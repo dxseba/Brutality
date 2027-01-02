@@ -57,7 +57,8 @@ internal static class StockTorsoSave
     static readonly MethodInfo setCount = AccessTools.Method(typeof(SaveCapture), "SetCharCount");
     static readonly Type characters = typeof(SaveLoader).Assembly.GetType("Meitou.Simulation.Saving.SavedCharacters", true)!;
     static readonly Type assembly = typeof(SaveLoader).Assembly.GetType("Meitou.Simulation.Bodies.CharacterAssembly", true)!;
-    static readonly MethodInfo read = AccessTools.Method(characters, "Read"), make = AccessTools.Method(characters, "Make");
+    static readonly MethodInfo read = AccessTools.Method(characters, "Read"), make = AccessTools.Method(characters, "Make",
+        [typeof(World), read.ReturnType, typeof(string), typeof(Squad), typeof(int), typeof(int), typeof(bool), typeof(Vector3), typeof(float), typeof(CharacterTask), typeof(byte), typeof(PopulationData), assembly, typeof(SavedPopulation), typeof(Meitou.Simulation.Crime.BountyLedger), typeof(List<string>)]);
 
     sealed record CorpseLocation(string Platoon, int Slot);
     sealed record Record(int Version, TorsoBisectionState Shape, ulong Seed, Vector2 Travel, float Force, int Part, uint Blood, bool Robot, Pose? Frame, bool Imported = false);

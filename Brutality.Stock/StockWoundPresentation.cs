@@ -328,7 +328,7 @@ internal sealed class StockWoundPresentation
         long key = item.Key;
         foreach (var bleed in variant.Bleeds)
         {
-            if (bleed.Born <= 0 || shown.ShownTick - bleed.Born > recent || shown.ShownTick < bleed.Born
+            if (bleed.Restored || bleed.Born <= 0 || shown.ShownTick - bleed.Born > recent || shown.ShownTick < bleed.Born
                 || !display.Bled.Add((owner, bleed.Born, bleed.Age))) continue;
             var anchor = bleed.Anchor;
             MasterImpactFeed.BeginBleed(host, owner, HashCode.Combine(bleed.Born, bleed.Age), bleed.Depth, blood,

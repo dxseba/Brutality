@@ -8,7 +8,11 @@ namespace Meitou.Brutality;
 public enum WoundRegion { Unknown = -1, Chest, Abdomen, Back }
 
 /// <summary>One wound. Segments 0–7 are the arm and leg sections, 8 is the scalp, 9 is the torso, and 10–15 are hands and face.</summary>
-public readonly record struct Wound(int Segment, float T, Vector3 Side, WoundShape Shape, float Dose, int Hits, int Age, float Size = 1, long Born = 0);
+public readonly record struct Wound(int Segment, float T, Vector3 Side, WoundShape Shape, float Dose, int Hits, int Age, float Size = 1, long Born = 0)
+{
+    /// <summary>Loaded from a save: its <see cref="Born"/> tick belongs to an earlier world and must not start a fresh bleed.</summary>
+    internal bool Restored { get; init; }
+}
 
 /// <summary>Additional placement sites within the engine's existing arm and head hit regions.</summary>
 internal static class WoundSegments
@@ -120,8 +124,9 @@ public sealed partial class WoundBody
     {
         snapshot = null;
         clock = Math.Max(clock, wound.Age);
-        if (region >= 0) torso[region] = wound;
-        else if (Array.FindIndex(limbs, w => w is null) is >= 0 and var free) limbs[free] = wound;
+        var restored = wound with { Restored = true };
+        if (region >= 0) torso[region] = restored;
+        else if (Array.FindIndex(limbs, w => w is null) is >= 0 and var free) limbs[free] = restored;
     }
 
     public bool ApplyTorso(WoundRegion region, WoundInput input)
@@ -169,7 +174,10 @@ public sealed partial class WoundBody
             }
         }
         snapshot = null;
-        limbs[target] = new Wound(segment, old?.T ?? Math.Clamp(t, 0.25f, 0.75f), old?.Side ?? side, shape, r.Dose, r.Hits, ++clock, MathF.Max(old?.Size ?? 0, input.Size), old?.Born ?? Now);
+        limbs[target] = new Wound(segment, old?.T ?? Math.Clamp(t, 0.25f, 0.75f), old?.Side ?? side, shape, r.Dose, r.Hits, ++clock, MathF.Max(old?.Size ?? 0, input.Size), old?.Born ?? Now)
+        {
+            Restored = old?.Restored ?? false,
+        };
         return true;
     }
 }

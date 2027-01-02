@@ -24,27 +24,51 @@ internal sealed class StockHeadFragments
     readonly ConditionalWeakTable<object, Display> displays = new();
     readonly ModContext context;
     readonly string? installRoot = GameInstall.Locate()?.Root;
-    readonly FieldInfo decapitation, heads, session, states, bones, assets, assetParts, nativeKey;
+    readonly Func<object, object?> decapitation, heads, session, states, assets, assetParts, rendererGet, rigsGet;
+    readonly Func<object, long> nativeKey, rendererStamp;
+    readonly Func<object, Matrix4x4[]> bonesGet;
+    readonly Action<object, Matrix4x4[]> bonesSet, previousBonesSet;
+    readonly Action<object, long> posedSet, seenSet;
+    readonly Action<object, bool> frozenSet;
     readonly Type characterState;
-    readonly FieldInfo rendererStamp, previousBones, posed, seen, frozen;
-    readonly MethodInfo renderer, rigs, lastDrawn, drawKey;
+    readonly Func<object, long, string, (Matrix4x4, CharacterAppearance, Vector3)?> lastDrawn;
     readonly bool trace = Environment.GetEnvironmentVariable("MEITOU_BRUTALITY_TRACE_HITS") == "1";
 
-    sealed class Display(World? world, int epoch, object host)
+    sealed class Display
     {
-        public readonly World? World = world;
-        public readonly int Epoch = epoch;
-        public readonly StockHeadShardPhysics Physics = new(world == null ? new StockTorsoFragments.ReplicaGround(host) : new WalkabilityEnvironment(world.Walkability));
+        public readonly World? World;
+        public readonly int Epoch;
+        public readonly StockHeadShardPhysics Physics;
         public readonly List<Fragment> Active = [];
         public readonly List<BrutalityPartLabel> Labels = [];
         public readonly Dictionary<long, NativeMotion> Native = [];
-        public long NativeFrame;
+        public readonly List<long> RemoveNative = [];
+        public readonly List<CharacterId> StaleOwners = [];
         public readonly Dictionary<CharacterId, Split> Splits = [];
         public readonly HashSet<CharacterId> RestoreTried = [];
         public readonly Dictionary<CharacterId, (int Count, long NextTick)> Attempts = [];
+        public long NativeFrame;
         public Pending? Pending;
         public long Sequence;
         public int Group;
+        public Func<CharacterId, bool>? ContactFilter;
+
+        public Display(World? world, int epoch, object host)
+        {
+            World = world;
+            Epoch = epoch;
+            Physics = new(world == null ? new StockTorsoFragments.ReplicaGround(host) : new WalkabilityEnvironment(world.Walkability));
+        }
+
+        public bool HasContact(CharacterId id)
+        {
+            for (int i = 0; i < Active.Count; i++)
+                if (Active[i].Owner == id) return true;
+            if (Pending?.Owner == id) return true;
+            foreach (var pair in Native)
+                if (pair.Value.Owner == id) return true;
+            return false;
+        }
     }
 
     sealed class NativeMotion(CharacterId owner, HeadCutState cut, Matrix4x4[] palette, ulong blood, bool synthetic = false)
@@ -96,25 +120,33 @@ internal sealed class StockHeadFragments
     StockHeadFragments(ModContext context, Type host, Type characterRenderer)
     {
         this.context = context;
-        decapitation = StockHostParts.Decapitation;
-        heads = Field(decapitation.FieldType, "_heads");
-        session = Field(host, "Session");
-        renderer = AccessTools.PropertyGetter(host, "ActiveCharacters") ?? throw new MissingMethodException(host.Name, "ActiveCharacters");
-        drawKey = StockHostParts.Method("DrawKey", typeof(CharacterId));
-        var head = AccessTools.Inner(decapitation.FieldType, "FallingHead") ?? throw new MissingMemberException("Decapitation", "FallingHead");
-        nativeKey = Field(head, "Key");
-        states = Field(characterRenderer, "_states");
-        assets = Field(characterRenderer, "_assets");
-        assetParts = Field(assets.FieldType.GetGenericArguments()[1], "Parts");
+        decapitation = StockHostParts.FieldOf<object?>(StockHostParts.Decapitation);
+        var decapInfo = StockHostParts.Decapitation;
+        heads = StockHostParts.FieldOf<object?>(Field(decapInfo.FieldType, "_heads"));
+        session = StockHostParts.FieldOf<object?>(Field(host, "Session"));
+        rendererGet = StockHostParts.Getter0<object?>(AccessTools.PropertyGetter(host, "ActiveCharacters") ?? throw new MissingMethodException(host.Name, "ActiveCharacters"));
+        var head = AccessTools.Inner(decapInfo.FieldType, "FallingHead") ?? throw new MissingMemberException("Decapitation", "FallingHead");
+        nativeKey = StockHostParts.FieldOf<long>(Field(head, "Key"));
+        var statesInfo = Field(characterRenderer, "_states");
+        states = StockHostParts.FieldOf<object?>(statesInfo);
+        var assetsInfo = Field(characterRenderer, "_assets");
+        assets = StockHostParts.FieldOf<object?>(assetsInfo);
+        assetParts = StockHostParts.FieldOf<object?>(Field(assetsInfo.FieldType.GetGenericArguments()[1], "Parts"));
         characterState = AccessTools.Inner(characterRenderer, "CharState") ?? throw new MissingMemberException(characterRenderer.Name, "CharState");
-        bones = Field(characterState, "Bones");
-        rendererStamp = Field(characterRenderer, "_updateStamp");
-        previousBones = Field(characterState, "Previous");
-        posed = Field(characterState, "Posed");
-        seen = Field(characterState, "Seen");
-        frozen = Field(characterState, "Frozen");
-        rigs = AccessTools.PropertyGetter(characterRenderer, "Rigs") ?? throw new MissingMethodException(characterRenderer.Name, "Rigs");
-        lastDrawn = Method(characterRenderer, "LastDrawn", typeof(long), typeof(string));
+        var bonesInfo = Field(characterState, "Bones");
+        var previousInfo = Field(characterState, "Previous");
+        var posedInfo = Field(characterState, "Posed");
+        var seenInfo = Field(characterState, "Seen");
+        var frozenInfo = Field(characterState, "Frozen");
+        bonesGet = StockHostParts.FieldOf<Matrix4x4[]>(bonesInfo);
+        bonesSet = StockHostParts.FieldSetOf<Matrix4x4[]>(bonesInfo);
+        previousBonesSet = StockHostParts.FieldSetOf<Matrix4x4[]>(previousInfo);
+        rendererStamp = StockHostParts.FieldOf<long>(Field(characterRenderer, "_updateStamp"));
+        posedSet = StockHostParts.FieldSetOf<long>(posedInfo);
+        seenSet = StockHostParts.FieldSetOf<long>(seenInfo);
+        frozenSet = StockHostParts.FieldSetOf<bool>(frozenInfo);
+        rigsGet = StockHostParts.Getter0<object?>(AccessTools.PropertyGetter(characterRenderer, "Rigs") ?? throw new MissingMethodException(characterRenderer.Name, "Rigs"));
+        lastDrawn = StockHostParts.Method2<long, string, (Matrix4x4, CharacterAppearance, Vector3)?>(Method(characterRenderer, "LastDrawn", typeof(long), typeof(string)));
     }
 
     internal static bool Install(ModContext context)
@@ -158,7 +190,7 @@ internal sealed class StockHeadFragments
         if (installed is { } hooks && StockHostParts.HostOf(__instance) is { } host) hooks.Draw(host, list);
         // Sandbox probe: hide the bodies so the head fragments under them can be looked at.
         if (hideBodies && installed is { } probe && StockHostParts.HostOf(__instance) is { } shownHost
-            && probe.session.GetValue(shownHost) is WorldSession { ShownTick: > 240 })
+            && probe.session(shownHost) is WorldSession { ShownTick: > 240 })
             for (int i = 0; i < list.Items.Count; i++)
                 if (list.Items[i].Key is >= 0 and < (1L << 40) && list.Items[i].Appearance.BodyMesh is { Length: > 0 } body
                     && !body.Contains("brutality", StringComparison.OrdinalIgnoreCase) && list.Items[i].Key != 0)
@@ -169,9 +201,9 @@ internal sealed class StockHeadFragments
 
     void Begin(object host, CharacterId victim, CharacterAppearance source, Vector2 travel)
     {
-        if (session.GetValue(host) is not ClientSession shown
+        if (session(host) is not ClientSession shown
             || !StockHeadRules.TryGet(shown, victim, out var request)
-            || heads.GetValue(decapitation.GetValue(host)) is not IList falling) return;
+            || heads(decapitation(host)!) is not IList falling) return;
         if (!StockHeadMeshes.CanCreate)
         {
             if (StockHeadMeshes.TorsoCapacity(new(1, 1)) == StockHeadMeshes.Capacity.LiveLimit)
@@ -180,37 +212,72 @@ internal sealed class StockHeadFragments
         }
         var display = For(host, shown);
         if (display.Pending is not null || !display.Physics.HasRoom(request.Shape.Mode == HeadCutMode.Burst ? 9 : 2)
-            || drawKey.Invoke(StockHostParts.Target(host, drawKey), [victim]) is not long from || renderer.Invoke(host, null) is not { } characters
-            || states.GetValue(characters) is not IDictionary drawn || rigs.Invoke(characters, null) is not CharacterRigs setup) return;
+            || rendererGet(host) is not { } characters
+            || states(characters) is not IDictionary drawn || rigsGet(characters) is not CharacterRigs setup) return;
+        long from = StockHostParts.DrawKey(host, victim);
         long key = from ^ (1L << 54);
         display.Attempts.TryGetValue(victim, out var attempt);
         if (attempt.Count >= 2 || shown.ShownTick < attempt.NextTick) return;
 
         CharacterInstance? fallback = null;
         object? held = drawn[key];
-        if (!falling.Cast<object>().Any(head => nativeKey.GetValue(head) is long candidate && candidate == key))
+        if (!HasFallingHead(falling, key))
         {
             // A head cut before the first live pose was drawn has no native falling head.
             // Take the corpse's rendered head pose once it is available.
-            if (lastDrawn.Invoke(characters, [from, "Bip01 Head"]) is not ValueTuple<Matrix4x4, CharacterAppearance, Vector3> pose)
+            if (lastDrawn(characters, from, "Bip01 Head") is not ValueTuple<Matrix4x4, CharacterAppearance, Vector3> pose)
                 return;
             held = drawn[from];
             fallback = new CharacterInstance(key, source.SeveredHead(), pose.Item3, 0, []) { World = pose.Item1 };
             if (trace) Console.WriteLine($"Brutality stock head cut uses corpse pose target={victim}");
         }
-        if (held is null || bones.GetValue(held) is not Matrix4x4[] { Length: > 0 } palette) return;
+        if (held is null || bonesGet(held) is not Matrix4x4[] { Length: > 0 } palette) return;
 
         display.Attempts[victim] = (attempt.Count + 1, shown.ShownTick + 12);
         var cancel = new CancellationTokenSource();
         var token = cancel.Token;
         // Cut the stable source mesh. The native falling head still supplies the frozen pose and current transform.
-        var accessories = lastDrawn.Invoke(characters, [from, "Bip01 Head"]) is ValueTuple<Matrix4x4, CharacterAppearance, Vector3> before
+        var accessories = lastDrawn(characters, from, "Bip01 Head") is ValueTuple<Matrix4x4, CharacterAppearance, Vector3> before
             ? before.Item2 : source;
         var task = Task.Run(() => StockHeadBuild.Build(context.Folder, setup, source, request.Shape, token, accessories), token);
         float force = travel.LengthSquared();
         if (!float.IsFinite(force)) travel = default;
         else if (force > 1) travel /= MathF.Sqrt(force);
         display.Pending = new(key, victim, request, palette.ToArray(), travel, task, cancel, fallback: fallback);
+    }
+
+    bool HasFallingHead(IList falling, long key)
+    {
+        for (int i = 0; i < falling.Count; i++)
+            if (falling[i] is { } head && nativeKey(head) == key) return true;
+        return false;
+    }
+
+    static int FindLastKey(CharacterDrawList list, long key)
+    {
+        var items = list.Items;
+        for (int i = items.Count - 1; i >= 0; i--)
+            if (items[i].Key == key) return i;
+        return -1;
+    }
+
+    static int FindKey(CharacterDrawList list, long key, bool headlessOnly)
+    {
+        var items = list.Items;
+        for (int i = 0; i < items.Count; i++)
+        {
+            if (items[i].Key != key) continue;
+            if (headlessOnly && (items[i].Hidden || !items[i].Appearance.Headless)) continue;
+            return i;
+        }
+        return -1;
+    }
+
+    static Matrix4x4[] IdentityPalette(int count)
+    {
+        var palette = new Matrix4x4[count];
+        for (int i = 0; i < count; i++) palette[i] = Matrix4x4.Identity;
+        return palette;
     }
 
     static void RequestRoom(object host)
@@ -221,20 +288,25 @@ internal sealed class StockHeadFragments
 
     void Draw(object host, CharacterDrawList list)
     {
-        if (session.GetValue(host) is not ClientSession shown
+        if (session(host) is not ClientSession shown
             || !displays.TryGetValue(host, out _) && (shown is not WorldSession localWorld || !StockHeadSplitSave.Has(localWorld.World))) return;
         var display = For(host, shown);
         display.Labels.Clear();
         if (display.World != null) StockPartLabels.Publish(display.World, "heads", display.Labels);
-        if (renderer.Invoke(host, null) is not { } characters) return;
-        foreach (var owner in display.Attempts.Keys.Where(id => !StockHeadRules.TryGet(shown, id, out _)).ToArray())
-            display.Attempts.Remove(owner);
+        if (rendererGet(host) is not { } characters) return;
+        display.StaleOwners.Clear();
+        foreach (var pair in display.Attempts)
+            if (!StockHeadRules.TryGet(shown, pair.Key, out _)) display.StaleOwners.Add(pair.Key);
+        for (int i = 0; i < display.StaleOwners.Count; i++) display.Attempts.Remove(display.StaleOwners[i]);
+        display.StaleOwners.Clear();
         if (display.Pending is null) BeginRestore(host, display, list, characters);
         if (display.Pending is null && display.Active.Count == 0 && display.Native.Count == 0) return;
         double time = (shown.ShownTick + (shown.TimeScale > 0 ? shown.SimulationAlpha : 0)) * (display.World?.TickSeconds ?? shown.Ticks.TickSeconds);
-        if (display.World != null) display.Physics.SyncNativeContacts(display.World, shown.ShownTick,
-            id => display.Active.Any(fragment => fragment.Owner == id) || display.Pending?.Owner == id
-                || display.Native.Values.Any(motion => motion.Owner == id));
+        if (display.World != null)
+        {
+            display.ContactFilter ??= display.HasContact;
+            display.Physics.SyncNativeContacts(display.World, shown.ShownTick, display.ContactFilter);
+        }
         display.Physics.Advance(time, (float)shown.TimeScale, shown.ShownTick);
         DrawNative(display, list);
         CaptureSplits(display, time);
@@ -257,7 +329,7 @@ internal sealed class StockHeadFragments
             if (pending.Worker.IsCompleted) Finish(display);
             return;
         }
-        int index = list.Items.FindLastIndex(instance => instance.Key == pending.Native);
+        int index = FindLastKey(list, pending.Native);
         if (index < 0 && pending.Fallback is null || pending.SinceCut.Elapsed.TotalSeconds > 7)
         {
             if (index < 0 && pending.Restoring is not null) display.RestoreTried.Remove(pending.Owner);
@@ -274,8 +346,8 @@ internal sealed class StockHeadFragments
         }
 
         var whole = index >= 0 ? list.Items[index] : pending.Fallback!.Value;
-        if (index < 0 && list.Items.FindIndex(item => item.Key == (pending.Native ^ (1L << 54))) is int corpseIndex && corpseIndex >= 0)
-            whole = whole with { Blood = list.Items[corpseIndex].Blood };
+        int corpseIndex = index < 0 ? FindKey(list, pending.Native ^ (1L << 54), headlessOnly: false) : -1;
+        if (corpseIndex >= 0) whole = whole with { Blood = list.Items[corpseIndex].Blood };
         if (pending.Restoring is { } layout)
             whole = new CharacterInstance(pending.Native, whole.Appearance.SeveredHead(),
                 layout.Palette.Length == 0 ? whole.Position : layout.First.Position, 0, [])
@@ -312,14 +384,14 @@ internal sealed class StockHeadFragments
             if (trace && pending.Staged.Count == built.Pieces.Count)
                 Console.WriteLine($"Brutality stock head staged target={pending.Owner} parts={pending.Staged.Count}");
         }
-        var uploaded = (IDictionary)assets.GetValue(characters)!;
+        var uploaded = (IDictionary)assets(characters)!;
         bool ready = pending.Staged.Count == built.Pieces.Count;
         foreach (var fragment in pending.Staged)
         {
             if (uploaded.Contains(fragment.Look))
             {
                 if (uploaded[fragment.Look] is not { } asset
-                    || assetParts.GetValue(asset) is not ICollection parts || parts.Count != 1 + fragment.Look.Parts.Count)
+                    || assetParts(asset) is not ICollection parts || parts.Count != 1 + fragment.Look.Parts.Count)
                 {
                     if (trace) Console.WriteLine($"Brutality stock head fragments skipped an incomplete upload, part={fragment.Piece.Key}");
                     Abandon(display);
@@ -386,9 +458,9 @@ internal sealed class StockHeadFragments
                 return;
             }
         }
-        var falling = (IList)heads.GetValue(decapitation.GetValue(host))!;
+        var falling = (IList)heads(decapitation(host)!)!;
         for (int i = falling.Count - 1; i >= 0; i--)
-            if (nativeKey.GetValue(falling[i]) is long key && key == pending.Native) { falling.RemoveAt(i); break; }
+            if (falling[i] is { } entry && nativeKey(entry) == pending.Native) { falling.RemoveAt(i); break; }
         StockDetachedPools.ReplaceHead(host, pending.Native);
         if (index >= 0) list.Items.RemoveAt(index);
         foreach (var fragment in pending.Staged)
@@ -441,8 +513,8 @@ internal sealed class StockHeadFragments
         var display = hooks.For(host, shown);
         // The native head remains a usable fallback when all physics slots are busy.
         if (display.Native.ContainsKey(head.Key) || !display.Physics.HasRoom(10)
-            || hooks.states.GetValue(characters) is not IDictionary drawn || drawn[head.Key] is not { } held
-            || hooks.bones.GetValue(held) is not Matrix4x4[] palette || (uint)bounds.Bone >= (uint)palette.Length) return head;
+            || hooks.states(characters) is not IDictionary drawn || drawn[head.Key] is not { } held
+            || hooks.bonesGet(held) is not Matrix4x4[] palette || (uint)bounds.Bone >= (uint)palette.Length) return head;
         var skin = palette[bounds.Bone] * world;
         if (!Matrix4x4.Decompose(skin, out var scale, out var rotation, out _)) return head;
         var centre = Vector3.Transform(bounds.Centre, skin);
@@ -477,19 +549,31 @@ internal sealed class StockHeadFragments
                 CaptureLoose(display, head.Key, motion, pose);
             }
         }
-        foreach (var (key, motion) in display.Native)
+        display.RemoveNative.Clear();
+        foreach (var pair in display.Native)
         {
-            if (motion.Seen == frame || motion.Synthetic && list.Items.Any(item => (item.Key ^ (1L << 54)) == key)) continue;
+            long key = pair.Key;
+            var motion = pair.Value;
+            bool keep = motion.Seen == frame;
+            if (!keep && motion.Synthetic)
+                for (int i = 0; i < list.Items.Count; i++)
+                    if ((list.Items[i].Key ^ (1L << 54)) == key) { keep = true; break; }
+            if (!keep) display.RemoveNative.Add(key);
+        }
+        for (int i = 0; i < display.RemoveNative.Count; i++)
+        {
+            long key = display.RemoveNative[i];
             display.Physics.Remove(key);
             display.Native.Remove(key);
         }
+        display.RemoveNative.Clear();
     }
 
     // A loaded corpse has no stock FallingHead. Rebuild the loose side with its own frozen palette.
     internal static CharacterInstance? RestoredLoose(object host, ClientSession shown, object characters,
         CharacterId owner, HeadCutState cut, CharacterInstance body, CharacterAppearance look, StockWoundBuild.HeadBounds bounds)
     {
-        if (installed is not { } hooks || hooks.rigs.Invoke(characters, null) is not CharacterRigs rigs
+        if (installed is not { } hooks || hooks.rigsGet(characters) is not CharacterRigs rigs
             || rigs.For(body.Appearance) is not { } setup) return null;
         var display = hooks.For(host, shown);
         long key = body.Key ^ (1L << 54);
@@ -498,7 +582,7 @@ internal sealed class StockHeadFragments
             if (display.World == null) return null;
             var saved = StockHeadSplitSave.Loose(display.World, owner);
             bool fitted = saved?.Palette.Length == setup.Rig.BoneCount;
-            var palette = fitted ? saved!.Palette : Enumerable.Repeat(Matrix4x4.Identity, setup.Rig.BoneCount).ToArray();
+            var palette = fitted ? saved!.Palette : IdentityPalette(setup.Rig.BoneCount);
             var pose = fitted ? saved!.First : GroundImported(display, body, bounds.Centre, bounds.HalfExtent, 1);
             motion = new NativeMotion(owner, cut, palette, fitted ? saved!.Blood : body.Blood, synthetic: true);
             if (!display.Physics.Resume(key, 0, pose, ++display.Group, body.Appearance.Race.GetBool("is robot")))
@@ -509,7 +593,7 @@ internal sealed class StockHeadFragments
         }
         if (motion.Settled is not { } && display.Physics.SavePose(key) is { } moving) CaptureLoose(display, key, motion, moving);
         if ((motion.Settled ?? display.Physics.SavePose(key)) is not { } placement) return null;
-        if (hooks.states.GetValue(characters) is IDictionary drawn && !drawn.Contains(key))
+        if (hooks.states(characters) is IDictionary drawn && !drawn.Contains(key))
             hooks.HoldSavedPose(characters, key, motion.Palette);
         return new CharacterInstance(key, look, placement.Position, 0, [])
             { World = placement.Transform, FreezeFrom = key, Blood = motion.Blood };
@@ -539,16 +623,17 @@ internal sealed class StockHeadFragments
 
     void BeginRestore(object host, Display display, CharacterDrawList list, object characters)
     {
-        if (!StockHeadMeshes.CanCreate || rigs.Invoke(characters, null) is not CharacterRigs setup) return;
+        if (!StockHeadMeshes.CanCreate || rigsGet(characters) is not CharacterRigs setup) return;
         if (display.World == null) return;
         foreach (var (owner, layout) in StockHeadSplitSave.Pending(display.World))
         {
-            if (display.RestoreTried.Contains(owner) || drawKey.Invoke(StockHostParts.Target(host, drawKey), [owner]) is not long key) continue;
-            int index = list.Items.FindIndex(item => item.Key == key && item.Appearance.Headless && !item.Hidden);
+            if (display.RestoreTried.Contains(owner)) continue;
+            long key = StockHostParts.DrawKey(host, owner);
+            int index = FindKey(list, key, headlessOnly: true);
             if (index < 0) continue;
             var look = WithHeadEquipment(context, list.Items[index].Appearance, installRoot);
             if (setup.For(look) is not { } rig || layout.Palette.Length != 0 && rig.Rig.BoneCount != layout.Palette.Length) continue;
-            var palette = layout.Palette.Length == 0 ? Enumerable.Repeat(Matrix4x4.Identity, rig.Rig.BoneCount).ToArray() : layout.Palette;
+            var palette = layout.Palette.Length == 0 ? IdentityPalette(rig.Rig.BoneCount) : layout.Palette;
             display.RestoreTried.Add(owner);
             var cancel = new CancellationTokenSource();
             var token = cancel.Token;
@@ -586,13 +671,13 @@ internal sealed class StockHeadFragments
     void HoldSavedPose(object characters, long key, Matrix4x4[] palette)
     {
         var state = Activator.CreateInstance(characterState, nonPublic: true)!;
-        var stamp = rendererStamp.GetValue(characters);
-        bones.SetValue(state, (Matrix4x4[])palette.Clone());
-        previousBones.SetValue(state, (Matrix4x4[])palette.Clone());
-        posed.SetValue(state, stamp);
-        seen.SetValue(state, stamp);
-        frozen.SetValue(state, true);
-        ((IDictionary)states.GetValue(characters)!)[key] = state;
+        long stamp = rendererStamp(characters);
+        bonesSet(state, (Matrix4x4[])palette.Clone());
+        previousBonesSet(state, (Matrix4x4[])palette.Clone());
+        posedSet(state, stamp);
+        seenSet(state, stamp);
+        frozenSet(state, true);
+        ((IDictionary)states(characters)!)[key] = state;
     }
 
     static StockHeadSplitSave.Pose? DrawPose(Display display, Fragment fragment) => fragment.Settled
@@ -602,8 +687,19 @@ internal sealed class StockHeadFragments
     {
         if (display.Splits.Count >= StockHeadSplitSave.Capacity)
         {
-            var oldest = display.Splits.MinBy(entry => entry.Value.Started);
-            RemoveSplit(display, oldest.Key, oldest.Value, evict: true);
+            bool haveOldest = false;
+            CharacterId oldestOwner = default;
+            Split? oldestSplit = null;
+            double oldestStarted = double.MaxValue;
+            foreach (var pair in display.Splits)
+                if (!haveOldest || pair.Value.Started < oldestStarted)
+                {
+                    haveOldest = true;
+                    oldestOwner = pair.Key;
+                    oldestSplit = pair.Value;
+                    oldestStarted = pair.Value.Started;
+                }
+            if (oldestSplit is not null) RemoveSplit(display, oldestOwner, oldestSplit, evict: true);
         }
         display.Splits[pending.Owner] = new(pending.Request, pending.Palette,
             pending.Staged[0], pending.Staged[1], time)

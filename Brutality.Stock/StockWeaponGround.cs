@@ -25,11 +25,16 @@ internal sealed class StockWeaponGround
     static readonly ConditionalWeakTable<World, GroundPublication> publications = new();
     readonly ConditionalWeakTable<object, Display> displays = new();
     readonly GameDatabase data;
-    readonly FieldInfo session, groundPoses, graphics, blood, assets, cache, status, placements;
-    readonly MethodInfo objects, getMesh, requestMesh, showGround, hasRuntime;
+    readonly Func<object, object?> session, groundPoses, graphics, assets, cache, placements, objects;
+    readonly Func<object, bool> blood;
+    readonly Func<object, int> status;
+    readonly Func<object, string, bool, object?> getMesh;
+    readonly Action<object, object?, float> requestMesh;
+    readonly Action<object, object?, Quaternion, float> showGround;
+    readonly Func<object, string, bool> hasRuntime;
     readonly List<int> staleShown = [];
     readonly HashSet<PaintKey> activeGroundPaints = [];
-    readonly object resident, failed;
+    readonly int resident, failed;
     readonly bool trace = Environment.GetEnvironmentVariable("MEITOU_BRUTALITY_TRACE_HITS") == "1";
 
     sealed record Snapshot(long Tick, long Revision, IReadOnlyDictionary<int, WeaponStainView> Stains,
@@ -57,21 +62,26 @@ internal sealed class StockWeaponGround
     StockWeaponGround(Type host, ModContext context)
     {
         data = context.Data;
-        session = Field(host, "Session");
-        groundPoses = Field(StockHostParts.GroundItems.FieldType, "_groundPoses");
-        graphics = AccessTools.GetDeclaredFields(host).Single(f => f.FieldType.Name == "WorldOptions");
-        blood = Field(graphics.FieldType, "MeitouBlood");
-        assets = AccessTools.GetDeclaredFields(host).Single(f => f.FieldType == typeof(AssetLocator));
-        objects = AccessTools.PropertyGetter(host, "ActiveObjects") ?? throw new MissingMethodException("GameHost.ActiveObjects");
-        showGround = Method(StockHostParts.GroundItems.FieldType, "ShowGround", typeof(GroundItemSnapshot), typeof(Quaternion), typeof(float));
-        cache = Field(typeof(WorldObjectRenderer), "_meshes");
-        placements = Field(typeof(WorldObjectRenderer), "_objects");
-        hasRuntime = Method(placements.FieldType, "HasRuntime", typeof(string));
-        getMesh = Method(cache.FieldType, "Get", typeof(string), typeof(bool));
-        requestMesh = Method(cache.FieldType, "Request", getMesh.ReturnType, typeof(float));
-        status = Field(getMesh.ReturnType, "Status");
-        resident = Enum.Parse(status.FieldType, "Resident");
-        failed = Enum.Parse(status.FieldType, "Failed");
+        session = StockHostParts.FieldOf<object?>(Field(host, "Session"));
+        groundPoses = StockHostParts.FieldOf<object?>(Field(StockHostParts.GroundItems.FieldType, "_groundPoses"));
+        var graphicsInfo = AccessTools.GetDeclaredFields(host).Single(f => f.FieldType.Name == "WorldOptions");
+        graphics = StockHostParts.FieldOf<object?>(graphicsInfo);
+        blood = StockHostParts.FieldOf<bool>(Field(graphicsInfo.FieldType, "MeitouBlood"));
+        assets = StockHostParts.FieldOf<object?>(AccessTools.GetDeclaredFields(host).Single(f => f.FieldType == typeof(AssetLocator)));
+        objects = StockHostParts.Getter0<object?>(AccessTools.PropertyGetter(host, "ActiveObjects") ?? throw new MissingMethodException("GameHost.ActiveObjects"));
+        showGround = StockHostParts.Action3<object?, Quaternion, float>(Method(StockHostParts.GroundItems.FieldType, "ShowGround", typeof(GroundItemSnapshot), typeof(Quaternion), typeof(float)));
+        var cacheInfo = Field(typeof(WorldObjectRenderer), "_meshes");
+        var placementsInfo = Field(typeof(WorldObjectRenderer), "_objects");
+        cache = StockHostParts.FieldOf<object?>(cacheInfo);
+        placements = StockHostParts.FieldOf<object?>(placementsInfo);
+        hasRuntime = StockHostParts.Method1<string, bool>(Method(placementsInfo.FieldType, "HasRuntime", typeof(string)));
+        var getMeshInfo = Method(cacheInfo.FieldType, "Get", typeof(string), typeof(bool));
+        getMesh = StockHostParts.Method2<string, bool, object?>(getMeshInfo);
+        requestMesh = StockHostParts.Action2<object?, float>(Method(cacheInfo.FieldType, "Request", getMeshInfo.ReturnType, typeof(float)));
+        var statusInfo = Field(getMeshInfo.ReturnType, "Status");
+        status = StockHostParts.EnumFieldOf(statusInfo);
+        resident = Convert.ToInt32(Enum.Parse(statusInfo.FieldType, "Resident"));
+        failed = Convert.ToInt32(Enum.Parse(statusInfo.FieldType, "Failed"));
     }
 
     internal static void Install(ModContext context)
@@ -164,7 +174,7 @@ internal sealed class StockWeaponGround
 
     void Update(object host, object ground, WorldSnapshot snapshot)
     {
-        if (session.GetValue(host) is not WorldSession shown) return;
+        if (session(host) is not WorldSession shown) return;
         displays.TryGetValue(host, out var display);
         if (display is not null && !ReferenceEquals(display.World, shown.World))
         {
@@ -174,10 +184,10 @@ internal sealed class StockWeaponGround
         if (!publications.TryGetValue(shown.World, out var source) || source.Latest is not { } state
             || state.Tick > shown.ShownTick || state.Revision != snapshot.GroundItemsRevision
             || display is null && state.Stains.Count == 0) return;
-        bool enabled = graphics.GetValue(host) is { } options && blood.GetValue(options) is true;
+        bool enabled = graphics(host) is { } options && blood(options);
         if (display is null && (!enabled || state.Stains.Count == 0)) return;
-        if (objects.Invoke(host, null) is not WorldObjectRenderer renderer || assets.GetValue(host) is not AssetLocator art
-            || groundPoses.GetValue(ground) is not Dictionary<int, (Vector3 At, Quaternion Rotation, string Key)> poses) return;
+        if (objects(host) is not WorldObjectRenderer renderer || assets(host) is not AssetLocator art
+            || groundPoses(ground) is not Dictionary<int, (Vector3 At, Quaternion Rotation, string Key)> poses) return;
         if (display is not null && !ReferenceEquals(display.Renderer, renderer))
         {
             Reset(host);
@@ -185,13 +195,13 @@ internal sealed class StockWeaponGround
         }
         display ??= displays.GetValue(host, _ => new(shown.World, renderer, art));
         display.Clock++;
-        if (cache.GetValue(renderer) is not { } meshCache || placements.GetValue(renderer) is not { } placed) return;
+        if (cache(renderer) is not { } meshCache || placements(renderer) is not { } placed) return;
         // The host removes the placement by id before this postfix when the item is picked up.
         // The cached mesh is reusable on a later drop, whose id is newly allocated by the simulation.
         staleShown.Clear();
         foreach (var pair in display.Shown)
             if (!poses.ContainsKey(pair.Key)) staleShown.Add(pair.Key);
-        foreach (int id in staleShown) display.Shown.Remove(id);
+        for (int i = 0; i < staleShown.Count; i++) display.Shown.Remove(staleShown[i]);
         staleShown.Clear();
         if (display.Pending is { Work.IsCompleted: true } pending)
         {
@@ -199,7 +209,7 @@ internal sealed class StockWeaponGround
             Entry? variant = null;
             if (job.IsCompletedSuccessfully && job.Result is { } paint
                 && StockHeadMeshes.CreateGroundWeapon(paint.Mesh, paint.Original) is { } path
-                && getMesh.Invoke(meshCache, [path, false]) is { } mesh)
+                && getMesh(meshCache, path, false) is { } mesh)
                 variant = new(path, mesh);
             else if (trace && job.Exception is { } fault)
                 Console.WriteLine($"Brutality stock ground weapon paint unavailable: {fault.GetBaseException().Message}");
@@ -210,14 +220,16 @@ internal sealed class StockWeaponGround
         }
         if (state.Stains.Count == 0 && display.Shown.Count == 0) return;
         bool noRoomThisFrame = false;
-        foreach (var item in snapshot.GroundItems)
+        var groundItems = snapshot.GroundItems;
+        for (int gi = 0; gi < groundItems.Count; gi++)
         {
+            var item = groundItems[gi];
             if (!poses.TryGetValue(item.Id, out var pose)) continue;
             if (display.Shown.ContainsKey(item.Id))
             {
                 if (enabled) continue;
                 renderer.RemoveRuntime(pose.Key);
-                showGround.Invoke(ground, [item, pose.Rotation, pose.At.Y]);
+                showGround(ground, item, pose.Rotation, pose.At.Y);
                 display.Shown.Remove(item.Id);
                 continue;
             }
@@ -228,19 +240,19 @@ internal sealed class StockWeaponGround
             {
                 display.Touched[key] = display.Clock;
                 if (entry is null) continue;
-                object? current = status.GetValue(entry.Mesh);
-                if (Equals(current, resident))
+                int current = status(entry.Mesh);
+                if (current == resident)
                 {
                     // For cut-triggered drops, the native debris renderer owns the flight.
                     // Switch only after the host has installed the weapon's ground placement.
-                    if (item.Fall is not null && hasRuntime.Invoke(placed, [pose.Key]) is not true) continue;
+                    if (item.Fall is not null && !hasRuntime(placed, pose.Key)) continue;
                     renderer.RemoveRuntime(pose.Key);
                     renderer.AddRuntime(new BuildingPlacement(WorldLayout.ZoneOf(item.Position.X, item.Position.Z),
                         pose.Key, item.Record, item.Position, pose.Rotation, null, pose.At.Y) { Key = pose.Key, ItemMesh = entry.Path });
                     display.Shown[item.Id] = key;
                     if (trace) Console.WriteLine($"Brutality stock ground weapon stain mesh ready id={item.Id} weapon={item.Record}");
                 }
-                else if (!Equals(current, failed)) requestMesh.Invoke(meshCache, [entry.Mesh, 0f]);
+                else if (current != failed) requestMesh(meshCache, entry.Mesh, 0f);
                 continue;
             }
             // Check CanCreate and record lookup before evicting, and stop retrying once all paints are in use this frame.
